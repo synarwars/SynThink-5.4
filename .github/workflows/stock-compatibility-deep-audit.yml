@@ -1,0 +1,128 @@
+name: SynThink stock compatibility deep audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/stock-display-driver-hard-reboot-audit]
+    paths:
+      - ".github/workflows/stock-compatibility-deep-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - name: Install inspection tools
+        run: sudo apt-get update && sudo apt-get install -y unzip python3 ripgrep
+
+      - name: Download and verify source and user diagnostics
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 'https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip' -o "$RUNNER_TEMP/source.zip"
+          echo '38007c795ea4b235ddf7c36fc61220f6349fdaeacf51547af9c13e42340462b9  '"$RUNNER_TEMP/source.zip" | sha256sum -c -
+          curl -fL --retry 4 'https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/log.zip' -o "$RUNNER_TEMP/log.zip"
+          curl -fL --retry 4 'https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/KernelSU_bugreport_2026-12-04_04_13.tar.gz' -o "$RUNNER_TEMP/bugreport.tar.gz"
+          mkdir -p "$RUNNER_TEMP/src" "$RUNNER_TEMP/user-logs" "$RUNNER_TEMP/bugreport"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/src"
+          unzip -q "$RUNNER_TEMP/log.zip" -d "$RUNNER_TEMP/user-logs" || true
+          tar -xzf "$RUNNER_TEMP/bugreport.tar.gz" -C "$RUNNER_TEMP/bugreport" || true
+          echo "ROOT=$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp" >> "$GITHUB_ENV"
+
+      - name: Inspect panel, GPU, DT and restart integration
+        run: |
+          set -euo pipefail
+          python3 - "$ROOT" "$RUNNER_TEMP/user-logs" "$RUNNER_TEMP/bugreport" "$RUNNER_TEMP/deep-audit.txt" <<'PY'
+          import os,re,sys
+          root,logs,bug,out=sys.argv[1:]
+          with open(out,"w") as f:
+            def p(s=""): f.write(s+"\\n")
+            def files(base,exts):
+              for dp,_,ns in os.walk(base):
+                for n in ns:
+                  if n.endswith(exts): yield os.path.join(dp,n)
+            p("SynThink 5.4.302 deep source + user-log audit")
+            p("Reference: vendor/hydra_defconfig and stock Beryllium DTS; boot-working.img excluded as custom display/driver baseline.")
+            cfg=os.path.join(root,"arch/arm64/configs/vendor/hydra_defconfig")
+            p("\\n=== TARGET CONFIG ===")
+            for n,line in enumerate(open(cfg,errors="replace"),1):
+              if re.search(r"CONFIG_(ARCH_SDM845|MACH_XIAOMI|MACH_XIAOMI_E10|QCOM_KGSL|DRM|MSM|POWER_RESET|RESTART|WATCHDOG|PMIC|REGULATOR|GPIO|INPUT|SUBSYSTEM_RESTART)",line):
+                p(f"{n}: {line.rstrip()}")
+            p("\\n=== BERYLLIUM DEVICE TREE DISPLAY / GPU / RESET NODES ===")
+            dts=os.path.join(root,"arch/arm64/boot/dts")
+            pat=re.compile(r"compatible|qcom,mdss|qcom,dsi|qcom,mdss-dsi|qcom,kgsl|qcom,gpu|qcom,pon|ps_hold|restart|watchdog|panel|gpu@|mdss@|dsi@|pon@|reboot",re.I)
+            count=0
+            for path in files(dts,(".dts",".dtsi")):
+              if "beryllium" not in path.lower() and "sdm845" not in path.lower(): continue
+              for n,line in enumerate(open(path,errors="replace"),1):
+                if pat.search(line):
+                  p(f"{os.path.relpath(path,root)}:{n}: {line.rstrip()[:220]}")
+                  count+=1
+                  if count>=1800: p("TRUNCATED DTS matches"); break
+              if count>=1800: break
+            p("\\n=== PANEL / DSI DRIVER MATCH TABLE ===")
+            for base in [os.path.join(root,"drivers/gpu/drm"),os.path.join(root,"techpack/display")]:
+              if not os.path.isdir(base): continue
+              for path in files(base,(".c",".h")):
+                for n,line in enumerate(open(path,errors="replace"),1):
+                  if re.search(r'of_match|compatible|panel|dsi|mdss|samsung|boe|tianma|nt|hx|ili',line,re.I):
+                    p(f"{os.path.relpath(path,root)}:{n}: {line.rstrip()[:220]}")
+            p("\\n=== KGSL A6XX DRIVER MATCH TABLE ===")
+            for base in [os.path.join(root,"drivers/gpu/msm"),os.path.join(root,"drivers/devfreq")]:
+              if not os.path.isdir(base): continue
+              for path in files(base,(".c",".h")):
+                for n,line in enumerate(open(path,errors="replace"),1):
+                  if re.search(r'a630|a6xx|compatible|kgsl|sqe|firmware|zap|adreno',line,re.I):
+                    p(f"{os.path.relpath(path,root)}:{n}: {line.rstrip()[:220]}")
+            p("\\n=== RESTART / HARD RESET IMPLEMENTATION ===")
+            for rel in ["drivers/power/reset/msm-poweroff.c","drivers/power/reset/qcom-pon.c","drivers/soc/qcom/watchdog_v2.c","drivers/soc/qcom/restart.c","drivers/watchdog/msm-wdt.c","drivers/soc/qcom/subsystem_restart.c"]:
+              path=os.path.join(root,rel)
+              if os.path.isfile(path):
+                p("--- "+rel+" ---")
+                lines=open(path,errors="replace").read().splitlines()
+                if rel.endswith("msm-poweroff.c"):
+                  ranges=[(380,580)]
+                else: ranges=[(1,min(len(lines),360))]
+                for a,b in ranges:
+                  for i in range(a-1,min(b,len(lines))): p(f"{i+1}: {lines[i]}")
+            p("\\n=== USER LOG ARCHIVE FILE LIST ===")
+            for path in files(logs,tuple([".txt",".log",".dmesg",".xml",".json",".html",".gz"])):
+              p(os.path.relpath(path,logs)+" "+str(os.path.getsize(path))+" bytes")
+            p("\\n=== USER LOG ERROR MATCHES ===")
+            terms=re.compile(r"kgsl|adreno|a630|mdss|dsi|panel|drm|display|gpu|watchdog|restart|reboot|hard.?reset|pon|ps_hold|subsys|fatal|panic|oops|failed|error|timeout",re.I)
+            matched=0
+            for path in files(logs,(".txt",".log",".dmesg",".xml",".json",".html")):
+              try:
+                for n,line in enumerate(open(path,errors="replace"),1):
+                  if terms.search(line):
+                    p(f"{os.path.relpath(path,logs)}:{n}: {line.rstrip()[:300]}")
+                    matched+=1
+                    if matched>=2500: p("TRUNCATED log matches"); break
+              except OSError: pass
+              if matched>=2500: break
+            p("\\n=== BUGREPORT FILE LIST ===")
+            for path in files(bug,(".txt",".log",".dmesg",".xml",".json",".html")):
+              p(os.path.relpath(path,bug)+" "+str(os.path.getsize(path))+" bytes")
+            p("\\n=== BUGREPORT ERROR MATCHES ===")
+            matched=0
+            for path in files(bug,(".txt",".log",".dmesg",".xml",".json",".html")):
+              try:
+                for n,line in enumerate(open(path,errors="replace"),1):
+                  if terms.search(line):
+                    p(f"{os.path.relpath(path,bug)}:{n}: {line.rstrip()[:300]}")
+                    matched+=1
+                    if matched>=2500: p("TRUNCATED bugreport matches"); break
+              except OSError: pass
+              if matched>=2500: break
+          print(open(out).read()[:120000])
+          PY
+
+      - name: Upload deep audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-stock-compatibility-deep-audit
+          path: ${{ runner.temp }}/deep-audit.txt
+          if-no-files-found: error
+          retention-days: 14
