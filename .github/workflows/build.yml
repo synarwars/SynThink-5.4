@@ -165,9 +165,9 @@ jobs:
           with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "w") as f:
               f.write("NVT DTS declares novatek,NVT-ts; driver OF table now explicitly matches it.\\n")
               f.write("NVT and FTS share the Beryllium touchscreen IRQ/reset GPIO lines; both driver suspend/resume paths require device-side validation.\\n")
-              f.write("NVT IRQ-wake lifecycle left unchanged pending exact source audit; runtime validation on both panel variants is required.\\n")
+              f.write("NVT IRQ-wake now tracks successful enable and releases it on resume; device validation on both panel variants remains required.\\n")
               f.write("FTS gesture mode initializes disabled and depends on the platform gesture control path.\\n")
-          print("NVT Device Tree binding verified; IRQ-wake lifecycle intentionally unchanged pending source audit.")
+          print("NVT Device Tree binding and balanced IRQ-wake suspend/resume lifecycle verified by source assertions.")
           PY
 
       - name: Integrate BakaSU with Linux 5.4 manual hooks
