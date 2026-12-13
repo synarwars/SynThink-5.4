@@ -129,7 +129,7 @@ jobs:
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
           IMAGE="out/arch/arm64/boot/Image.gz-dtb"
           test -s "$IMAGE"
-          test "$(stat -c%s "$IMAGE")" -le "$REFERENCE_KERNEL_SIZE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
           find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
           test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
           test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-Hydra-Kernel"
@@ -224,6 +224,7 @@ jobs:
             echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
             echo "Kernel release: 5.4.302-Hydra-Kernel"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
             echo "Configuration: extracted from known-working boot-working.img and passed through olddefconfig."
             echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
             if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
