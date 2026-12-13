@@ -96,6 +96,76 @@ jobs:
           if s.count(old) != 1:
               raise SystemExit("NVT OF match-table anchor missing or ambiguous; refusing patch")
           s = s.replace(old, new, 1)
+
+          # Track IRQ wake ownership and balance it on display resume/removal.
+          header = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.h")
+          h = open(header).read()
+          anchor = "\tbool irq_enabled;"
+          if h.count(anchor) != 1:
+              raise SystemExit("NVT irq_enabled header anchor missing or ambiguous")
+          h = h.replace(anchor, anchor + "\n\tbool irq_wake_enabled;", 1)
+          open(header, "w").write(h)
+
+          anchor = "static int32_t nvt_ts_suspend(struct device *dev)\n{\n\tuint8_t buf[4] = {0};"
+          if s.count(anchor) != 1:
+              raise SystemExit("NVT suspend function anchor missing or ambiguous")
+          s = s.replace(anchor, anchor + "\n\tint wake_ret;", 1)
+          anchor = "\tenable_irq_wake(ts->client->irq);\n\n\tNVT_LOG(\"Enabled touch wakeup gesture\n\");"
+          replacement = """\twake_ret = enable_irq_wake(ts->client->irq);
+          \tif (!wake_ret)
+          \t\tts->irq_wake_enabled = true;
+          \telse
+          \t\tNVT_ERR("enable_irq_wake failed: %d\n", wake_ret);
+
+          \tNVT_LOG("Enabled touch wakeup gesture\n");"""
+          if s.count(anchor) != 1:
+              raise SystemExit("NVT enable_irq_wake anchor missing or ambiguous")
+          s = s.replace(anchor, replacement, 1)
+
+          anchor = "static int32_t nvt_ts_resume(struct device *dev)\n{\n\tif (bTouchIsAwake) {"
+          if s.count(anchor) != 1:
+              raise SystemExit("NVT resume function anchor missing or ambiguous")
+          s = s.replace(anchor, "static int32_t nvt_ts_resume(struct device *dev)\n{\n\tint wake_ret;\n\n\tif (bTouchIsAwake) {", 1)
+          anchor = "\tmutex_lock(&ts->lock);\n\n\tNVT_LOG(\"start\n\");"
+          replacement = """\tif (ts->irq_wake_enabled) {
+          \t\twake_ret = disable_irq_wake(ts->client->irq);
+          \t\tif (!wake_ret)
+          \t\t\tts->irq_wake_enabled = false;
+          \t\telse
+          \t\t\tNVT_ERR("disable_irq_wake failed: %d\n", wake_ret);
+          \t}
+
+          \tmutex_lock(&ts->lock);
+
+          \tNVT_LOG("start\n");"""
+          if s.count(anchor) != 1:
+              raise SystemExit("NVT resume lock anchor missing or ambiguous")
+          s = s.replace(anchor, replacement, 1)
+
+          anchor = "static int32_t nvt_ts_remove(struct i2c_client *client)\n{\n\tNVT_LOG(\"Removing driver...\n\");"
+          replacement = """static int32_t nvt_ts_remove(struct i2c_client *client)
+          {
+          \tif (ts && ts->irq_wake_enabled) {
+          \t\tdisable_irq_wake(client->irq);
+          \t\tts->irq_wake_enabled = false;
+          \t}
+          \tNVT_LOG("Removing driver...\n");"""
+          if s.count(anchor) != 1:
+              raise SystemExit("NVT remove anchor missing or ambiguous")
+          s = s.replace(anchor, replacement, 1)
+
+          anchor = "static void nvt_ts_shutdown(struct i2c_client *client)\n{\n\tNVT_LOG(\"Shutdown driver...\n\");"
+          replacement = """static void nvt_ts_shutdown(struct i2c_client *client)
+          {
+          \tif (ts && ts->irq_wake_enabled) {
+          \t\tdisable_irq_wake(client->irq);
+          \t\tts->irq_wake_enabled = false;
+          \t}
+          \tNVT_LOG("Shutdown driver...\n");"""
+          if s.count(anchor) != 1:
+              raise SystemExit("NVT shutdown anchor missing or ambiguous")
+          s = s.replace(anchor, replacement, 1)
+
           if 'novatek,NVT-ts' not in open(dts).read():
               raise SystemExit("Beryllium NVT Device Tree compatible not found")
           if s.count('{ .compatible = "novatek,NVT-ts",},') != 1:
@@ -104,7 +174,7 @@ jobs:
           with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "w") as f:
               f.write("NVT DTS declares novatek,NVT-ts; driver OF table now explicitly matches it.\\n")
               f.write("NVT and FTS share the Beryllium touchscreen IRQ/reset GPIO lines; both driver suspend/resume paths require device-side validation.\\n")
-              f.write("NVT source currently enables IRQ wake in suspend; disable_irq_wake pairing is absent in the captured source and remains a targeted follow-up pending runtime validation.\\n")
+              f.write("NVT IRQ wake is now tracked and balanced on resume/remove/shutdown; runtime validation on both panel variants is still required.\\n")
               f.write("FTS gesture mode initializes disabled and depends on the platform gesture control path.\\n")
           print("NVT Device Tree binding corrected and verified.")
           PY
