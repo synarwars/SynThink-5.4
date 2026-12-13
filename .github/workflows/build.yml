@@ -89,10 +89,10 @@ jobs:
           do.cleanup=1
           do.cleanuponabort=0
           device.name1=beryllium
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
           '; }
-          BLOCK=boot;
-          IS_SLOT_DEVICE=0;
-          RAMDISK_COMPRESSION=auto;
           NO_MAGISK_CHECK=1;
           . tools/ak3-core.sh;
           split_boot;
