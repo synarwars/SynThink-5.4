@@ -264,22 +264,27 @@ jobs:
           git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
           cat > "$AK3/anykernel.sh" <<'AK'
           ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
-          properties() { '
-          kernel.string=SynThink 5.4.302 by SYNxHydra
-          do.devicecheck=1
-          do.modules=0
-          do.systemless=0
-          do.cleanup=1
-          do.cleanuponabort=0
-          device.name1=beryllium
-          '; }
+          properties() {
+            kernel.string=SynThink 5.4.302 by SYNxHydra
+            do.devicecheck=1
+            do.modules=0
+            do.systemless=0
+            do.cleanup=1
+            do.cleanuponabort=0
+            device.name1=beryllium
+          }
           BLOCK=boot
           IS_SLOT_DEVICE=0
           RAMDISK_COMPRESSION=auto
           NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
           . tools/ak3-core.sh
           split_boot
           flash_boot
+          grep -Fq 'properties() {' "$AK3/anykernel.sh"
+          ! grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
           AK
           cp "$IMAGE" "$AK3/Image.gz-dtb"
           (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
