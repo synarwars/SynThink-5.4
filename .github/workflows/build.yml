@@ -3,7 +3,7 @@ name: SynThink 5.4 Beryllium reference-matched build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, fix/hydra-stock-display-baseline]
     paths:
       - ".github/workflows/build.yml"
 
@@ -293,7 +293,6 @@ jobs:
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
           {
             echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
-            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
             echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
             echo "Kernel release: 5.4.302-SynThink"
