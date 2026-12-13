@@ -53,8 +53,8 @@ jobs:
               if data[:8] != b"ANDROID!":
                   raise SystemExit(f"Unsupported image magic in {path.name}: {data[:8]!r}")
               fields = struct.unpack_from("<10I", data, 8)
-              ksize, rsize, second = fields[:3]
-              page, version = fields[4], fields[8]
+              ksize, rsize, second = fields[0], fields[2], fields[4]
+              page, version = fields[7], fields[8]
               if page < 512 or page & (page - 1):
                   raise SystemExit(f"Invalid page size in {path.name}: {page}")
               ko = page
