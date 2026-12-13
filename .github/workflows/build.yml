@@ -1,1 +1,104 @@
+name: SynThink 5.4 Beryllium baseline build
 
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: synthink-beryllium-baseline
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+      ARCH: arm64
+      SUBARCH: arm64
+      KBUILD_BUILD_USER: SYNxHydra
+      KBUILD_BUILD_HOST: SynThink-CI
+    steps:
+      - name: Install build dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ca-certificates cpio flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git libssl-dev lld clang llvm make pahole python3 rsync unzip wget
+
+      - name: Download and verify Hydra source archive
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+          unzip -t "$RUNNER_TEMP/source.zip" | tail -n 2
+          echo "SOURCE_SHA256=$(sha256sum "$RUNNER_TEMP/source.zip" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/source"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/source"
+          test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
+          test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
+
+      - name: Configure baseline from Hydra Beryllium defconfig
+        id: configure
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          mkdir -p out
+          make O=out ARCH=arm64 SUBARCH=arm64 hydra_defconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
+          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_ANDROID_BINDER_IPC|CONFIG_SECURITY_SELINUX)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
+          grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
+          grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
+          grep -q '^CONFIG_ANDROID_BINDER_IPC=y$' out/.config
+
+      - name: Build kernel image, all Beryllium DTBs and modules
+        id: build
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          test -s out/arch/arm64/boot/Image.gz-dtb
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -ge 1
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          mkdir -p "$RUNNER_TEMP/synthink-output"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$RUNNER_TEMP/synthink-output/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$RUNNER_TEMP/synthink-output/" 2>/dev/null
+            mkdir -p "$RUNNER_TEMP/synthink-output/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$RUNNER_TEMP/synthink-output/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$RUNNER_TEMP/synthink-output/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$RUNNER_TEMP/synthink-output/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$RUNNER_TEMP/synthink-output/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/synthink-output/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Source release: source-5.4.302"
+            echo "Defconfig: vendor/hydra_defconfig"
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            echo "Build output is a kernel image + DTBs + modules, not a flashable ZIP."
+            echo "A flashable package is intentionally not fabricated without verified AnyKernel3/device boot-image packaging."
+            find "$RUNNER_TEMP/synthink-output" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$RUNNER_TEMP/synthink-output/BUILD-REPORT.txt"
+
+      - name: Upload baseline build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-baseline
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
