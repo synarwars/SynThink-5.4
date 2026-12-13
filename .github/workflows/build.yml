@@ -66,7 +66,13 @@ jobs:
           find arch/arm64/boot/dts -type f | grep -Ei 'beryllium|sdm845' | while IFS= read -r file; do
             cp --parents "$file" "$AUDIT/files/"
           done
-          for d in drivers/power/reset drivers/soc/qcom drivers/gpu/msm drivers/gpu/drm/msm drivers/video/msm drivers/clk/qcom drivers/interconnect/qcom drivers/phy/qualcomm drivers/iommu; do
+          # Include Xiaomi common DTS overlays and the SDM845 GPIO/pinctrl definitions.
+          for d in arch/arm64/boot/dts/xiaomi/common arch/arm64/boot/dts/qcom; do
+            if [ -d "$d" ]; then
+              find "$d" -maxdepth 1 -type f \( -name '*.dtsi' -o -name 'sdm845*.dts' \) -exec cp --parents {} "$AUDIT/files/" \;
+            fi
+          done
+          for d in drivers/input drivers/power/reset drivers/soc/qcom drivers/gpu/msm drivers/gpu/drm/msm drivers/video/msm drivers/clk/qcom drivers/interconnect/qcom drivers/phy/qualcomm drivers/iommu; do
             if [ -d "$d" ]; then
               mkdir -p "$AUDIT/files/$(dirname "$d")"
               cp -a --parents "$d" "$AUDIT/files/"
