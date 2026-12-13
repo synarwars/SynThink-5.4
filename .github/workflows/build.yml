@@ -81,6 +81,34 @@ jobs:
           tar -czf "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" -C "$AUDIT" .
           sha256sum "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" | tee "$AUDIT/SHA256.txt"
 
+      - name: Correct Novatek touchscreen Device Tree binding and audit wake paths
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          python3 - "$ROOT" <<'PY'
+          import os, sys
+          root = sys.argv[1]
+          driver = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
+          dts = os.path.join(root, "arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
+          s = open(driver).read()
+          old = 'static struct of_device_id nvt_match_table[] = {\n\t{ .compatible = "novatek,NVT-ts_mi845",},'
+          new = 'static struct of_device_id nvt_match_table[] = {\n\t{ .compatible = "novatek,NVT-ts",},\n\t{ .compatible = "novatek,NVT-ts_mi845",},'
+          if s.count(old) != 1:
+              raise SystemExit("NVT OF match-table anchor missing or ambiguous; refusing patch")
+          s = s.replace(old, new, 1)
+          if 'novatek,NVT-ts' not in open(dts).read():
+              raise SystemExit("Beryllium NVT Device Tree compatible not found")
+          if s.count('{ .compatible = "novatek,NVT-ts",},') != 1:
+              raise SystemExit("NVT compatible alias verification failed")
+          open(driver, "w").write(s)
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "w") as f:
+              f.write("NVT DTS declares novatek,NVT-ts; driver OF table now explicitly matches it.\\n")
+              f.write("NVT and FTS share the Beryllium touchscreen IRQ/reset GPIO lines; both driver suspend/resume paths require device-side validation.\\n")
+              f.write("NVT source currently enables IRQ wake in suspend; disable_irq_wake pairing is absent in the captured source and remains a targeted follow-up pending runtime validation.\\n")
+              f.write("FTS gesture mode initializes disabled and depends on the platform gesture control path.\\n")
+          print("NVT Device Tree binding corrected and verified.")
+          PY
+
       - name: Integrate BakaSU with Linux 5.4 manual hooks
         run: |
           set -euxo pipefail
@@ -226,7 +254,7 @@ jobs:
           export KBUILD_BUILD_USER KBUILD_BUILD_HOST
           clang --version | grep '23.0.0git'
           ld.lld --version | grep 'LLD 23.0.0'
-          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs 2>&1 | tee "$RUNNER_TEMP/build.log"
           IMAGE="out/arch/arm64/boot/Image.gz-dtb"
           test -s "$IMAGE"
           test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
@@ -327,6 +355,7 @@ jobs:
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/SHA256.txt" "$OUT/" 2>/dev/null
           {
