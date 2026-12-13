@@ -107,3 +107,5 @@ jobs:
           path: ${{ runner.temp }}/boot-audit/
           if-no-files-found: error
           retention-days: 14
+
+# Trigger audit using corrected Android boot header parser.
