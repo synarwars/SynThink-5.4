@@ -22,6 +22,8 @@ jobs:
       SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
       WORKING_BOOT_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/boot-working.img
       WORKING_BOOT_SHA256: b706c230efba7702c24122888465b1300c7c9f4daa6c8ca6842e3862c49ec2a9
+      ROM_BOOT_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/boot-4.9-gua.img
+      ROM_BOOT_SHA256: 7ee552be8c2351a096c908ea99bf55dcf75a2b75fbf5509343a980aff5b68f5e
       NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
       NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
       BAKASU_COMMIT: ee6f4c6d95aceb355856382e933b796e32df47d1
@@ -138,6 +140,8 @@ jobs:
           set -euxo pipefail
           curl --fail --location --retry 5 --retry-all-errors "$WORKING_BOOT_URL" -o "$RUNNER_TEMP/boot-working.img"
           echo "$WORKING_BOOT_SHA256  $RUNNER_TEMP/boot-working.img" | sha256sum -c -
+          curl --fail --location --retry 5 --retry-all-errors "$ROM_BOOT_URL" -o "$RUNNER_TEMP/boot-4.9-gua.img"
+          echo "$ROM_BOOT_SHA256  $RUNNER_TEMP/boot-4.9-gua.img" | sha256sum -c -
           curl --fail --location --retry 5 --retry-all-errors "$NEUTRON_URL" -o "$RUNNER_TEMP/neutron-clang.tar.zst"
           echo "$NEUTRON_SHA256  $RUNNER_TEMP/neutron-clang.tar.zst" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/toolchains/neutron-clang"
@@ -227,7 +231,7 @@ jobs:
           test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
           find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
           test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
-          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-Hydra-Kernel"
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
           if find out -type f -name '*.ko' -print -quit | grep -q .; then
             echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
             exit 1
@@ -318,6 +322,8 @@ jobs:
           fi
           cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
           cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
           cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
@@ -327,7 +333,7 @@ jobs:
             echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
             echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
-            echo "Kernel release: 5.4.302-Hydra-Kernel"
+            echo "Kernel release: 5.4.302-SynThink"
             echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
             echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
             echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
