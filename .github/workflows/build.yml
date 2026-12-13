@@ -128,10 +128,10 @@ jobs:
               raise SystemExit("NVT resume declaration anchor missing")
           resume = resume.replace(old, new, 1)
 
-          old = '\tNVT_LOG("start\\n");'
-          new = old + "\n#if WAKEUP_GESTURE\n\tif (nvt_irq_wake_enabled) {\n\t\tret = disable_irq_wake(ts->client->irq);\n\t\tif (!ret)\n\t\t\tnvt_irq_wake_enabled = false;\n\t\telse\n\t\t\tNVT_ERR(\"Failed to disable touch IRQ wake: %d\\n\", ret);\n\t}\n#endif"
+          old = "\\tmutex_lock(&ts->lock);"
+          new = old + "\\n#if WAKEUP_GESTURE\\n\\tif (nvt_irq_wake_enabled) {\\n\\t\\tret = disable_irq_wake(ts->client->irq);\\n\\t\\tif (!ret)\\n\\t\\t\\tnvt_irq_wake_enabled = false;\\n\\t\\telse\\n\\t\\t\\tNVT_ERR(\\"Failed to disable touch IRQ wake: %d\\\\n\\", ret);\\n\\t}\\n#endif"
           if resume.count(old) != 1:
-              raise SystemExit("NVT resume start anchor missing")
+              raise SystemExit("NVT resume mutex anchor missing or ambiguous")
           resume = resume.replace(old, new, 1)
           s = s[:suspend_start] + suspend + resume
 
