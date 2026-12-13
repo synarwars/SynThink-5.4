@@ -3,7 +3,7 @@ name: SynThink stock compatibility deep audit
 on:
   workflow_dispatch:
   push:
-    branches: [fix/stock-display-driver-hard-reboot-audit]
+    branches: [fix/stock-compatibility-deep-audit]
     paths:
       - ".github/workflows/stock-compatibility-deep-audit.yml"
 
