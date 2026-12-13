@@ -24,6 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --location --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+          echo "38007c795ea4b235ddf7c36fc61220f6349fdaeacf51547af9c13e42340462b9  $RUNNER_TEMP/source.zip" | sha256sum -c -
           sha256sum "$RUNNER_TEMP/source.zip" | tee "$RUNNER_TEMP/source.sha256"
           unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/src"
           echo "ROOT=$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp" >> "$GITHUB_ENV"
