@@ -189,13 +189,19 @@ jobs:
           cp "$RUNNER_TEMP/working.config" out/.config
           scripts/config --file out/.config --enable KSU --enable KSU_MANUAL_HOOK --disable KSU_TRACEPOINT_HOOK --enable KSU_MULTI_MANAGER_SUPPORT --enable KSU_MANUAL_HOOK_AUTO_SETUID_HOOK --enable KSU_MANUAL_HOOK_AUTO_INITRC_HOOK --enable KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" olddefconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
-          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_QCOM_KGSL_A630_LEGACY_SQE|CONFIG_ANDROID_BINDER_IPC|CONFIG_SECURITY_SELINUX|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_TRACEPOINT_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK|CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK|CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
+          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_QCOM_KGSL_A630_LEGACY_SQE|CONFIG_ANDROID_BINDER_IPC|CONFIG_SECURITY_SELINUX|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK|CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK|CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
           grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
           grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
           grep -q '^CONFIG_QCOM_KGSL_A630_LEGACY_SQE=y$' out/.config
           grep -q '^CONFIG_ANDROID_BINDER_IPC=y$' out/.config
           grep -q '^CONFIG_SECURITY_SELINUX=y$' out/.config
-          grep -q '^CONFIG_KSU=y
+          grep -q '^CONFIG_KSU=y$' out/.config
+          grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
+          grep -q '^# CONFIG_KSU_TRACEPOINT_HOOK is not set$' out/.config
+          grep -q '^CONFIG_KSU_MULTI_MANAGER_SUPPORT=y$' out/.config
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y$' out/.config
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y$' out/.config
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y$' out/.config
           test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-Hydra-Kernel"
 
       - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
