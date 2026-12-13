@@ -1,0 +1,110 @@
+name: SynThink boot image compatibility audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/boot-image-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: synthink-boot-image-audit
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Install inspection tools
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y file python3 gzip xz-utils
+
+      - name: Download both reference boot images
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/boot-audit"
+          curl --fail --location --retry 5 --retry-all-errors \
+            "https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/boot-4.9-gua.img" \
+            -o "$RUNNER_TEMP/boot-audit/boot-4.9-gua.img"
+          curl --fail --location --retry 5 --retry-all-errors \
+            "https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/boot-working.img" \
+            -o "$RUNNER_TEMP/boot-audit/boot-working.img"
+          sha256sum "$RUNNER_TEMP/boot-audit/"*.img | tee "$RUNNER_TEMP/boot-audit/SHA256SUMS.txt"
+          file "$RUNNER_TEMP/boot-audit/"*.img | tee "$RUNNER_TEMP/boot-audit/file-identification.txt"
+          test "$(stat -c %s "$RUNNER_TEMP/boot-audit/boot-4.9-gua.img")" -eq 67108864
+          test "$(stat -c %s "$RUNNER_TEMP/boot-audit/boot-working.img")" -eq 67108864
+
+      - name: Inspect Android boot headers and embedded components
+        run: |
+          set -euxo pipefail
+          cat > "$RUNNER_TEMP/boot-audit/inspect.py" <<'PY'
+          import os, struct, hashlib, sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          report = []
+          for path in sorted(root.glob("*.img")):
+              data = path.read_bytes()
+              report.append(f"===== {path.name} =====")
+              report.append(f"size_bytes={len(data)}")
+              report.append(f"sha256={hashlib.sha256(data).hexdigest()}")
+              magic = data[:8]
+              report.append(f"magic={magic!r}")
+              if magic == b"ANDROID!":
+                  if len(data) < 48:
+                      report.append("ERROR: truncated Android boot header")
+                      continue
+                  fields = struct.unpack_from("<10I", data, 8)
+                  kernel_size, ramdisk_size, second_size = fields[:3]
+                  page_size = fields[6]
+                  header_version = fields[8]
+                  report.append(f"header_version={header_version}")
+                  report.append(f"kernel_size={kernel_size}")
+                  report.append(f"ramdisk_size={ramdisk_size}")
+                  report.append(f"second_size={second_size}")
+                  report.append(f"page_size={page_size}")
+                  if page_size and page_size & (page_size - 1) == 0:
+                      page = page_size
+                      kernel_off = page
+                      ramdisk_off = kernel_off + ((kernel_size + page - 1)//page)*page
+                      second_off = ramdisk_off + ((ramdisk_size + page - 1)//page)*page
+                      report.append(f"kernel_offset={kernel_off}")
+                      report.append(f"ramdisk_offset={ramdisk_off}")
+                      report.append(f"second_offset={second_off}")
+                      report.append(f"kernel_within_file={kernel_off + kernel_size <= len(data)}")
+                      report.append(f"ramdisk_within_file={ramdisk_off + ramdisk_size <= len(data)}")
+                      if kernel_size and kernel_off + kernel_size <= len(data):
+                          k = data[kernel_off:kernel_off+kernel_size]
+                          report.append(f"kernel_sha256={hashlib.sha256(k).hexdigest()}")
+                          report.append(f"kernel_prefix={k[:16].hex()}")
+                      if ramdisk_size and ramdisk_off + ramdisk_size <= len(data):
+                          r = data[ramdisk_off:ramdisk_off+ramdisk_size]
+                          report.append(f"ramdisk_sha256={hashlib.sha256(r).hexdigest()}")
+                          report.append(f"ramdisk_prefix={r[:16].hex()}")
+                  else:
+                      report.append("ERROR: invalid or unsupported page size")
+              elif magic == b"VNDRBOOT":
+                  report.append("image_type=vendor_boot")
+                  report.append("Use AOSP unpack_bootimg for full vendor_boot parsing.")
+              else:
+                  report.append("ERROR: unrecognized Android boot image magic")
+              report.append("")
+          (root / "boot-image-report.txt").write_text("\n".join(report))
+          print("\n".join(report))
+          PY
+          python3 "$RUNNER_TEMP/boot-audit/inspect.py" "$RUNNER_TEMP/boot-audit"
+          cat "$RUNNER_TEMP/boot-audit/boot-image-report.txt"
+
+      - name: Upload boot image audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-boot-image-compatibility-audit
+          path: ${{ runner.temp }}/boot-audit/
+          if-no-files-found: error
+          retention-days: 14
