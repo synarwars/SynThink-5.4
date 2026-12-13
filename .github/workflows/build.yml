@@ -46,6 +46,38 @@ jobs:
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
 
+      - name: Capture exact Beryllium display, GPU and restart source for targeted fixes
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          AUDIT="$RUNNER_TEMP/source-audit"
+          mkdir -p "$AUDIT"
+          cd "$ROOT"
+          {
+            echo "=== Beryllium DTS files ==="
+            find arch/arm64/boot/dts -type f \\( -iname '*beryllium*' -o -iname '*sdm845*' \\) -print
+            echo "=== Display / DSI source files ==="
+            find drivers -type f \\( -path '*mdss*' -o -path '*dsi*' -o -path '*panel*' -o -path '*drm/msm*' \\) \\( -name '*.c' -o -name '*.h' -o -name 'Kconfig' -o -name 'Makefile' \\) -print
+            echo "=== GPU / KGSL / SMMU / interconnect source files ==="
+            find drivers -type f \\( -path '*kgsl*' -o -path '*gpu*' -o -path '*smmu*' -o -path '*interconnect*' \\) \\( -name '*.c' -o -name '*.h' -o -name 'Kconfig' -o -name 'Makefile' \\) -print
+            echo "=== Reset / PMIC / watchdog source files ==="
+            find drivers -type f \\( -path '*power/reset*' -o -path '*qpnp*' -o -path '*watchdog*' -o -path '*spmi*' \\) \\( -name '*.c' -o -name '*.h' -o -name 'Kconfig' -o -name 'Makefile' \\) -print
+            echo "=== Relevant DTS bindings and reset/display anchors ==="
+            grep -RniE 'dsi-display-primary|dsi-controller|qcom,mdss|qcom,pon|ps_hold|restart|kgsl|gpu' arch/arm64/boot/dts drivers/power/reset drivers/soc/qcom drivers/gpu 2>/dev/null | head -n 12000 || true
+            echo "=== Reset and display Kconfig definitions ==="
+            grep -RniE 'config POWER_RESET_QCOM_PON|config POWER_RESET_MSM|config DRM_MSM|config MSM_MDSS|config QCOM_KGSL|config QCOM_SPMI' drivers/*/Kconfig drivers/*/*/Kconfig drivers/*/*/*/Kconfig 2>/dev/null | head -n 3000 || true
+          } > "$AUDIT/source-index.txt"
+          mkdir -p "$AUDIT/files"
+          find arch/arm64/boot/dts -type f \\( -iname '*beryllium*' -o -iname '*sdm845*' \\) -exec cp --parents -t "$AUDIT/files" {} +
+          for d in drivers/power/reset drivers/soc/qcom drivers/gpu/msm drivers/gpu/drm/msm drivers/video/msm drivers/clk/qcom drivers/interconnect/qcom drivers/phy/qualcomm drivers/iommu; do
+            if [ -d "$d" ]; then
+              mkdir -p "$AUDIT/files/$(dirname "$d")"
+              cp -a --parents "$d" "$AUDIT/files/"
+            fi
+          done
+          tar -czf "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" -C "$AUDIT" .
+          sha256sum "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" | tee "$AUDIT/SHA256.txt"
+
       - name: Integrate BakaSU with Linux 5.4 manual hooks
         run: |
           set -euxo pipefail
@@ -291,6 +323,9 @@ jobs:
           cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/source-audit/SHA256.txt" "$OUT/" 2>/dev/null
           {
             echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
