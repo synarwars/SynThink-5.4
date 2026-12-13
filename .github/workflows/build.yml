@@ -98,51 +98,51 @@ jobs:
           s = s.replace(old, new, 1)
 
           # Balance the NVT IRQ wake reference across display suspend/resume.
-          # WAKEUP_GESTURE is enabled in nt36xxx_los; the vendor path enabled wake
-          # on every suspend but never released it on resume.
-          marker = "struct nvt_ts_data *ts;\\n"
+          # WAKEUP_GESTURE is enabled in nt36xxx_los; vendor code enabled wake
+          # on suspend but did not release it on resume.
+          marker = "struct nvt_ts_data *ts;\n"
           if s.count(marker) != 1:
               raise SystemExit("NVT global ts declaration anchor missing or ambiguous")
-          s = s.replace(marker, marker + "#if WAKEUP_GESTURE\\nstatic bool nvt_irq_wake_enabled;\\n#endif\\n", 1)
+          s = s.replace(marker, marker + "#if WAKEUP_GESTURE\nstatic bool nvt_irq_wake_enabled;\n#endif\n", 1)
 
           suspend_start = s.find("static int32_t nvt_ts_suspend(struct device *dev)")
           resume_start = s.find("static int32_t nvt_ts_resume(struct device *dev)")
           if suspend_start < 0 or resume_start <= suspend_start:
               raise SystemExit("NVT suspend/resume functions not found in expected order")
-          suspend_end = s.find("static int32_t nvt_ts_resume(struct device *dev)", suspend_start)
+          suspend_end = resume_start
           suspend = s[suspend_start:suspend_end]
           resume = s[resume_start:]
-          suspend_sig = "static int32_t nvt_ts_suspend(struct device *dev)\\n{\\n\\tuint8_t buf[4] = {0};"
+          suspend_sig = "static int32_t nvt_ts_suspend(struct device *dev)\n{\n\tuint8_t buf[4] = {0};"
           if suspend.count(suspend_sig) != 1:
               raise SystemExit("NVT suspend function declaration anchor missing or ambiguous")
-          suspend = suspend.replace(suspend_sig, suspend_sig + "\\n\\tint ret;", 1)
-          wake_enable = "\\tenable_irq_wake(ts->client->irq);"
-          wake_enable_new = """\\tif (!nvt_irq_wake_enabled) {
-          \\t\\tret = enable_irq_wake(ts->client->irq);
-          \\t\\tif (!ret)
-          \\t\\t\\tnvt_irq_wake_enabled = true;
-          \\t\\telse
-          \\t\\t\\tNVT_ERR("Failed to enable touch IRQ wake: %d\\\\n", ret);
-          \\t}"""
+          suspend = suspend.replace(suspend_sig, suspend_sig + "\n\tint ret;", 1)
+          wake_enable = "\tenable_irq_wake(ts->client->irq);"
+          wake_enable_new = """\tif (!nvt_irq_wake_enabled) {
+\t\tret = enable_irq_wake(ts->client->irq);
+\t\tif (!ret)
+\t\t\tnvt_irq_wake_enabled = true;
+\t\telse
+\t\t\tNVT_ERR("Failed to enable touch IRQ wake: %d\\n", ret);
+\t}"""
           if suspend.count(wake_enable) != 1:
               raise SystemExit("NVT enable_irq_wake anchor missing or ambiguous")
           suspend = suspend.replace(wake_enable, wake_enable_new, 1)
 
-          resume_sig = "static int32_t nvt_ts_resume(struct device *dev)\\n{"
+          resume_sig = "static int32_t nvt_ts_resume(struct device *dev)\n{"
           if resume.count(resume_sig) != 1:
               raise SystemExit("NVT resume function declaration anchor missing or ambiguous")
-          resume = resume.replace(resume_sig, resume_sig + "\\n\\tint ret;", 1)
-          resume_anchor = '\\tNVT_LOG("start\\\\n");'
-          resume_release = """\\tNVT_LOG("start\\\\n");
+          resume = resume.replace(resume_sig, resume_sig + "\n\tint ret;", 1)
+          resume_anchor = '\tNVT_LOG("start\\n");'
+          resume_release = """\tNVT_LOG("start\\n");
 
           #if WAKEUP_GESTURE
-          \\tif (nvt_irq_wake_enabled) {
-          \\t\\tret = disable_irq_wake(ts->client->irq);
-          \\t\\tif (!ret)
-          \\t\\t\\tnvt_irq_wake_enabled = false;
-          \\t\\telse
-          \\t\\t\\tNVT_ERR("Failed to disable touch IRQ wake: %d\\\\n", ret);
-          \\t}
+          \tif (nvt_irq_wake_enabled) {
+          \t\tret = disable_irq_wake(ts->client->irq);
+          \t\tif (!ret)
+          \t\t\tnvt_irq_wake_enabled = false;
+          \t\telse
+          \t\t\tNVT_ERR("Failed to disable touch IRQ wake: %d\\n", ret);
+          \t}
           #endif"""
           if resume.count(resume_anchor) != 1:
               raise SystemExit("NVT resume start log anchor missing or ambiguous")
