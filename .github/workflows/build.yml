@@ -142,6 +142,34 @@ jobs:
           echo "$WORKING_BOOT_SHA256  $RUNNER_TEMP/boot-working.img" | sha256sum -c -
           curl --fail --location --retry 5 --retry-all-errors "$ROM_BOOT_URL" -o "$RUNNER_TEMP/boot-4.9-gua.img"
           echo "$ROM_BOOT_SHA256  $RUNNER_TEMP/boot-4.9-gua.img" | sha256sum -c -
+          python3 - "$RUNNER_TEMP/boot-working.img" "$RUNNER_TEMP/boot-4.9-gua.img" "$RUNNER_TEMP/boot-image-comparison.txt" <<'PY'
+          import hashlib, struct, sys
+          def parse(path):
+              b=open(path,"rb").read()
+              if b[:8] != b"ANDROID!":
+                  raise SystemExit(path + ": invalid Android boot magic")
+              kernel_size=struct.unpack_from("<I",b,8)[0]
+              ramdisk_size=struct.unpack_from("<I",b,16)[0]
+              second_size=struct.unpack_from("<I",b,24)[0]
+              page=struct.unpack_from("<I",b,36)[0]
+              version=struct.unpack_from("<I",b,40)[0]
+              if page < 2048 or page & (page-1):
+                  raise SystemExit(path + ": invalid page size")
+              def aligned(n): return (n+page-1)//page*page
+              ko=page
+              ro=ko+aligned(kernel_size)
+              so=ro+aligned(ramdisk_size)
+              parts={"kernel":b[ko:ko+kernel_size],"ramdisk":b[ro:ro+ramdisk_size],"second":b[so:so+second_size]}
+              return {"file_size":len(b),"sha256":hashlib.sha256(b).hexdigest(),"header_version":version,"page_size":page,"kernel_size":kernel_size,"ramdisk_size":ramdisk_size,"second_size":second_size,**{k+"_sha256":hashlib.sha256(v).hexdigest() for k,v in parts.items()}}
+          a=parse(sys.argv[1]); b=parse(sys.argv[2])
+          with open(sys.argv[3],"w") as f:
+              for label,obj in (("boot-working.img",a),("boot-4.9-gua.img",b)):
+                  f.write(label+"\n")
+                  for k,v in obj.items(): f.write(str(k)+"="+str(v)+"\n")
+              f.write("kernel_identical="+str(a["kernel_sha256"]==b["kernel_sha256"])+"\n")
+              f.write("ramdisk_identical="+str(a["ramdisk_sha256"]==b["ramdisk_sha256"])+"\n")
+          print(open(sys.argv[3]).read())
+          PY
           curl --fail --location --retry 5 --retry-all-errors "$NEUTRON_URL" -o "$RUNNER_TEMP/neutron-clang.tar.zst"
           echo "$NEUTRON_SHA256  $RUNNER_TEMP/neutron-clang.tar.zst" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/toolchains/neutron-clang"
