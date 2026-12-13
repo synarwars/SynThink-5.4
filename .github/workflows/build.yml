@@ -115,9 +115,9 @@ jobs:
           \tif (!wake_ret)
           \t\tts->irq_wake_enabled = true;
           \telse
-          \t\tNVT_ERR("enable_irq_wake failed: %d\n", wake_ret);
+          \t\tNVT_ERR("enable_irq_wake failed: %d\\n", wake_ret);
 
-          \tNVT_LOG("Enabled touch wakeup gesture\n");"""
+          \tNVT_LOG("Enabled touch wakeup gesture\\n");"""
           if s.count(anchor) != 1:
               raise SystemExit("NVT enable_irq_wake anchor missing or ambiguous")
           s = s.replace(anchor, replacement, 1)
@@ -132,12 +132,12 @@ jobs:
           \t\tif (!wake_ret)
           \t\t\tts->irq_wake_enabled = false;
           \t\telse
-          \t\t\tNVT_ERR("disable_irq_wake failed: %d\n", wake_ret);
+          \t\t\tNVT_ERR("disable_irq_wake failed: %d\\n", wake_ret);
           \t}
 
           \tmutex_lock(&ts->lock);
 
-          \tNVT_LOG("start\n");"""
+          \tNVT_LOG("start\\n");"""
           if s.count(anchor) != 1:
               raise SystemExit("NVT resume lock anchor missing or ambiguous")
           s = s.replace(anchor, replacement, 1)
@@ -149,7 +149,7 @@ jobs:
           \t\tdisable_irq_wake(client->irq);
           \t\tts->irq_wake_enabled = false;
           \t}
-          \tNVT_LOG("Removing driver...\n");"""
+          \tNVT_LOG("Removing driver...\\n");"""
           if s.count(anchor) != 1:
               raise SystemExit("NVT remove anchor missing or ambiguous")
           s = s.replace(anchor, replacement, 1)
@@ -161,7 +161,7 @@ jobs:
           \t\tdisable_irq_wake(client->irq);
           \t\tts->irq_wake_enabled = false;
           \t}
-          \tNVT_LOG("Shutdown driver...\n");"""
+          \tNVT_LOG("Shutdown driver...\\n");"""
           if s.count(anchor) != 1:
               raise SystemExit("NVT shutdown anchor missing or ambiguous")
           s = s.replace(anchor, replacement, 1)
