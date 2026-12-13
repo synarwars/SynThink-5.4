@@ -1,0 +1,114 @@
+name: SynThink stock display driver and hard reboot audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/stock-display-driver-hard-reboot-audit]
+    paths:
+      - ".github/workflows/stock-display-reboot-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - name: Install inspection tools
+        run: sudo apt-get update && sudo apt-get install -y unzip python3
+
+      - name: Download and verify exact kernel source
+        env:
+          SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+          sha256sum "$RUNNER_TEMP/source.zip" | tee "$RUNNER_TEMP/source.sha256"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/src"
+          echo "ROOT=$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp" >> "$GITHUB_ENV"
+          test -f "$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
+
+      - name: Audit stock display and reboot implementation against Hydra defconfig
+        run: |
+          set -euo pipefail
+          python3 - "$ROOT" "$RUNNER_TEMP/stock-display-reboot-audit.txt" <<'PY'
+          import os, re, sys
+          root, out = sys.argv[1:]
+          groups = {
+            "DISPLAY / PANEL / DSI": [
+              "drivers/video", "drivers/gpu/drm", "drivers/gpu/msm",
+              "techpack/display", "drivers/platform/msm"
+            ],
+            "KGSL / GPU DRIVER": ["drivers/gpu/msm", "drivers/devfreq"],
+            "RESTART / HARD REBOOT": [
+              "kernel/reboot.c", "drivers/power/reset", "drivers/soc/qcom",
+              "drivers/watchdog", "drivers/mfd"
+            ],
+          }
+          patterns = re.compile(
+            r"msm_drm|mdss|dsi|panel|kgsl|a630|gpu|restart|poweroff|"
+            r"ps_hold|pon|pmic|watchdog|subsys|download_mode|reason",
+            re.I
+          )
+          with open(out, "w") as f:
+            def emit(s=""): f.write(s + "\n")
+            emit("SynThink 5.4.302 stock display/driver + hard reboot source audit")
+            emit("Baseline: source vendor/hydra_defconfig; boot-working.img is NOT used as config baseline.")
+            emit("Source root: " + root)
+            emit("\n=== HYDRA DEFCONFIG ===")
+            cfg = os.path.join(root, "arch/arm64/configs/vendor/hydra_defconfig")
+            for n, line in enumerate(open(cfg, errors="replace"), 1):
+              if re.search(r"CONFIG_(ARCH_SDM845|MACH_XIAOMI|MACH_XIAOMI_E10|QCOM_KGSL|DRM|MSM|POWER_RESET|RESTART|WATCHDOG|PMIC|REGULATOR|GPIO|INPUT)", line):
+                emit(f"{n}: {line.rstrip()}")
+            for label, dirs in groups.items():
+              emit("\n=== " + label + " ===")
+              count = 0
+              for rel in dirs:
+                base = os.path.join(root, rel)
+                if os.path.isfile(base):
+                  files = [base]
+                elif os.path.isdir(base):
+                  files = []
+                  for dp, _, names in os.walk(base):
+                    for name in names:
+                      if name.endswith((".c", ".h", ".dtsi", ".dts", ".yaml")):
+                        files.append(os.path.join(dp, name))
+                else:
+                  emit("MISSING PATH: " + rel)
+                  continue
+                for path in files:
+                  try:
+                    lines = open(path, errors="replace")
+                    for n, line in enumerate(lines, 1):
+                      if patterns.search(line):
+                        emit(f"{os.path.relpath(path, root)}:{n}: {line.rstrip()[:240]}")
+                        count += 1
+                        if count >= 700:
+                          emit("TRUNCATED after 700 matching lines")
+                          break
+                  except (OSError, UnicodeError):
+                    pass
+                  if count >= 700: break
+            emit("\n=== REBOOT / DISPLAY CONFIG REFERENCES ===")
+            for rel in ["arch/arm64/configs/vendor/hydra_defconfig", "drivers/gpu/drm/Kconfig",
+                        "drivers/gpu/msm/Kconfig", "drivers/power/reset/Kconfig",
+                        "drivers/soc/qcom/Kconfig"]:
+              p = os.path.join(root, rel)
+              if os.path.isfile(p):
+                emit("\n--- " + rel + " ---")
+                for n, line in enumerate(open(p, errors="replace"), 1):
+                  if re.search(r"config |source |select |depends on", line):
+                    emit(f"{n}: {line.rstrip()}")
+          print(open(out).read()[:120000])
+          PY
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-stock-display-driver-hard-reboot-audit
+          path: |
+            ${{ runner.temp }}/stock-display-reboot-audit.txt
+            ${{ runner.temp }}/source.sha256
+          if-no-files-found: error
+          retention-days: 14
