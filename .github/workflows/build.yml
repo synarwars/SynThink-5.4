@@ -176,7 +176,7 @@ jobs:
               f.write("NVT and FTS share the Beryllium touchscreen IRQ/reset GPIO lines; both driver suspend/resume paths require device-side validation.\\n")
               f.write("NVT IRQ wake is now tracked and balanced on resume/remove/shutdown; runtime validation on both panel variants is still required.\\n")
               f.write("FTS gesture mode initializes disabled and depends on the platform gesture control path.\\n")
-          print("NVT Device Tree binding corrected and verified.")
+          print("NVT Device Tree binding and balanced IRQ-wake lifecycle patch verified.")
           PY
 
       - name: Integrate BakaSU with Linux 5.4 manual hooks
