@@ -89,21 +89,28 @@ jobs:
           do.cleanup=1
           do.cleanuponabort=0
           device.name1=beryllium
+          '; }
+          # These are shell variables consumed by AnyKernel3's setup_ak().
+          # They must be assigned in the script, not embedded in properties().
           BLOCK=boot
           IS_SLOT_DEVICE=0
           RAMDISK_COMPRESSION=auto
-          '; }
-          NO_MAGISK_CHECK=1;
-          . tools/ak3-core.sh;
-          split_boot;
-          flash_boot;
+          NO_MAGISK_CHECK=1
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
           AK
           cp "$IMAGE" "$AK3/Image.gz-dtb"
           (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
           unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
           unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
           sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
-          echo "Flashable package created with AnyKernel3; device assertion is beryllium; boot partition selector is by-name boot." | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+          {
+            echo "AnyKernel3 package assembled for Xiaomi POCO F1 (beryllium)."
+            echo "Installer script sets BLOCK=boot, IS_SLOT_DEVICE=0, and RAMDISK_COMPRESSION=auto before loading ak3-core.sh."
+            echo "Archive integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot have not yet been verified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
 
       - name: Collect kernel outputs and build report
         if: always()
@@ -126,8 +133,12 @@ jobs:
             echo "Source release: source-5.4.302"
             echo "Defconfig: vendor/hydra_defconfig"
             echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
-            echo "Build output is a kernel image + DTBs + modules, not a flashable ZIP."
-            echo "A flashable package is intentionally not fabricated without verified AnyKernel3/device boot-image packaging."
+            echo "Kernel build output includes Image.gz-dtb, DTBs, and compiled modules."
+            if [ -s "$RUNNER_TEMP/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP was assembled and archive-checked; on-device flashing/boot remains unverified."
+            else
+              echo "AnyKernel3 ZIP was not produced."
+            fi
             find "$RUNNER_TEMP/synthink-output" -type f -printf '%P %s bytes\n' 2>/dev/null
           } > "$RUNNER_TEMP/synthink-output/BUILD-REPORT.txt"
 
