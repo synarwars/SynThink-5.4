@@ -67,6 +67,23 @@ jobs:
             grep -nE 'CONFIG_(ARCH_SDM845|MACH_XIAOMI|MACH_XIAOMI_E10|BUILD_ARM64_DT_OVERLAY|QCOM_KGSL|ANDROID_BINDER_IPC|ANDROID_BINDERFS|SECURITY_SELINUX|MODULES)=' \
               "$ROOT/arch/arm64/configs/vendor/hydra_defconfig" || true
             echo
+            echo "=== BRANDING / AUTHOR CANDIDATES ==="
+            grep -RInI -E 'SynThink|Hydra-Kernel|Kleptomaniac Octopus|\\b(author|maintainer)\\b' \
+              "$ROOT/Makefile" "$ROOT/arch/arm64" "$ROOT/drivers" "$ROOT/include" "$ROOT/kernel" \
+              --exclude='*.dtb' --exclude='*.dtbo' --exclude='*.o' --exclude='*.cmd' \
+              | head -n 500 || true
+            echo
+            echo "=== PERFORMANCE / STUTTER AUDIT CANDIDATES ==="
+            find "$ROOT" -type f \\( -path '*/sched/*' -o -path '*/cpufreq/*' -o -path '*/kgsl/*' -o -path '*/devfreq/*' -o -path '*/block/*' -o -path '*/mm/*' -o -path '*/thermal/*' \\) \
+              -type f | head -n 300
+            echo
+            grep -RInI -E 'schedutil|schedtune|uclamp|walt|hispeed_freq|target_loads|up_rate_limit_us|down_rate_limit_us|kgsl.*(freq|pwrlevel)|devfreq|thermal' \
+              "$ROOT/arch/arm64/configs/vendor" "$ROOT/drivers/cpufreq" "$ROOT/drivers/devfreq" "$ROOT/drivers/gpu/msm" \
+              --exclude='*.o' --exclude='*.cmd' 2>/dev/null | head -n 500 || true
+            echo
+            echo "=== PACKAGING TREE ==="
+            find "$ROOT" -maxdepth 4 -type f \\( -iname '*anykernel*' -o -name 'anykernel.sh' -o -name 'Image.gz-dtb' \\) -print | head -n 200
+            echo
             echo "=== SOURCE TREE SIZE ==="
             du -sh "$ROOT"
           } | tee "$RUNNER_TEMP/source-audit.txt"
