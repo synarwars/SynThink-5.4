@@ -48,7 +48,7 @@ jobs:
           set -euxo pipefail
           cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
           mkdir -p out
-          make O=out ARCH=arm64 SUBARCH=arm64 hydra_defconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
+          make O=out ARCH=arm64 SUBARCH=arm64 vendor/hydra_defconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
           grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_ANDROID_BINDER_IPC|CONFIG_SECURITY_SELINUX)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
           grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
           grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
