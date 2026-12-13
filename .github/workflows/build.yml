@@ -25,7 +25,7 @@ jobs:
       NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
       NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
       BAKASU_COMMIT: ee6f4c6d95aceb355856382e933b796e32df47d1
-      LOCALVERSION: -Hydra-Kernel
+      LOCALVERSION: -SynThink
       ARCH: arm64
       SUBARCH: arm64
       KBUILD_BUILD_USER: SYNxHydra
@@ -207,7 +207,7 @@ jobs:
           grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y$' out/.config
-          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-Hydra-Kernel"
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
 
       - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
         id: build
@@ -264,15 +264,15 @@ jobs:
           git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
           cat > "$AK3/anykernel.sh" <<'AK'
           ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
-          properties() {
-            kernel.string=SynThink 5.4.302 by SYNxHydra
-            do.devicecheck=1
-            do.modules=0
-            do.systemless=0
-            do.cleanup=1
-            do.cleanuponabort=0
-            device.name1=beryllium
-          }
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
           BLOCK=boot
           IS_SLOT_DEVICE=0
           RAMDISK_COMPRESSION=auto
@@ -281,11 +281,14 @@ jobs:
           . tools/ak3-core.sh
           split_boot
           flash_boot
-          grep -Fq 'properties() {' "$AK3/anykernel.sh"
-          ! grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
           grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
           grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
-          AK
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
           cp "$IMAGE" "$AK3/Image.gz-dtb"
           (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
           unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
