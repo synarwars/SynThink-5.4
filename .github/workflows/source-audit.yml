@@ -1,0 +1,82 @@
+name: SynThink 5.4 source audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/source-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: synthink-source-audit
+  cancel-in-progress: false
+
+jobs:
+  audit-source:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Install audit tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip file python3
+
+      - name: Download the exact source release asset
+        env:
+          SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors \
+            "$SOURCE_URL" -o "$RUNNER_TEMP/SynThink-5.4-source.zip"
+          ls -lh "$RUNNER_TEMP/SynThink-5.4-source.zip"
+          sha256sum "$RUNNER_TEMP/SynThink-5.4-source.zip" | tee "$RUNNER_TEMP/source-sha256.txt"
+          unzip -t "$RUNNER_TEMP/SynThink-5.4-source.zip" | tail -n 3
+
+      - name: Extract and inspect source layout
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source"
+          unzip -q "$RUNNER_TEMP/SynThink-5.4-source.zip" -d "$RUNNER_TEMP/source"
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          test -f "$ROOT/Makefile"
+          test -f "$ROOT/arch/arm64/configs/vendor/hydra_defconfig"
+          {
+            echo "=== SOURCE IDENTITY ==="
+            head -n 6 "$ROOT/Makefile"
+            echo
+            echo "=== TOP LEVEL ==="
+            ls -la "$ROOT" | head -n 80
+            echo
+            echo "=== BUILD SCRIPTS ==="
+            find "$ROOT" -maxdepth 3 -type f \( -name 'compile.sh' -o -name 'gcompile.sh' -o -name 'build.config*' -o -name 'anykernel.sh' \) -print
+            echo
+            echo "=== COMPILE SCRIPT HELP ==="
+            if [ -f "$ROOT/compile.sh" ]; then
+              sed -n '1,260p' "$ROOT/compile.sh"
+            else
+              echo "compile.sh not found at source root"
+            fi
+            echo
+            echo "=== BERYLLIUM DEVICE TREE TARGETS ==="
+            sed -n '1,220p' "$ROOT/arch/arm64/boot/dts/xiaomi/Makefile"
+            echo
+            echo "=== CONFIG KEY SETTINGS ==="
+            grep -nE 'CONFIG_(ARCH_SDM845|MACH_XIAOMI|MACH_XIAOMI_E10|BUILD_ARM64_DT_OVERLAY|QCOM_KGSL|ANDROID_BINDER_IPC|ANDROID_BINDERFS|SECURITY_SELINUX|MODULES)=' \
+              "$ROOT/arch/arm64/configs/vendor/hydra_defconfig" || true
+            echo
+            echo "=== SOURCE TREE SIZE ==="
+            du -sh "$ROOT"
+          } | tee "$RUNNER_TEMP/source-audit.txt"
+
+      - name: Upload source audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthink-5.4.302-source-audit
+          path: |
+            ${{ runner.temp }}/source-audit.txt
+            ${{ runner.temp }}/source-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
