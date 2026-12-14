@@ -442,6 +442,175 @@ jobs:
           print("\\n".join(report))
           PY
 
+      - name: Apply Akedore Beryllium DT2W panel-hold sequence to NVT and FTS
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          python3 - "$ROOT" "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" <<'PY'
+          import os, re, sys
+          root, report = sys.argv[1:]
+          def read(rel):
+              p = os.path.join(root, rel)
+              if not os.path.isfile(p):
+                  raise SystemExit("Required DT2W source missing: " + rel)
+              return open(p).read()
+          def write(rel, data):
+              with open(os.path.join(root, rel), "w") as f:
+                  f.write(data)
+          def replace_once(text, old, new, label):
+              n = text.count(old)
+              if n != 1:
+                  raise SystemExit(label + ": expected one source anchor, got " + str(n))
+              return text.replace(old, new, 1)
+
+          # The source archive already contains Akedore's Beryllium DSI power-hold
+          # primitive. Verify all three power/reset guards before enabling callers.
+          panel_h = read("techpack/display/msm/dsi/dsi_panel.h")
+          panel_c = read("techpack/display/msm/dsi/dsi_panel.c")
+          required = [
+              ("panel flag", "bool tddi_doubleclick_flag;" in panel_h),
+              ("exported DSI setter", "EXPORT_SYMBOL(dsi_panel_doubleclick_enable);" in panel_c),
+              ("panel pointer assignment", "g_dt2w_panel = panel;" in panel_c),
+              ("regulator/reset guards", panel_c.count("!panel->tddi_doubleclick_flag") == 3),
+          ]
+          failed = [name for name, ok in required if not ok]
+          if failed:
+              raise SystemExit("Akedore DSI hold primitive incomplete: " + ", ".join(failed))
+
+          # NVT already has the correct early DRM notifier, but the DSI panel
+          # hold calls were left behind #if 0 and never reached the panel driver.
+          rel = "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c"
+          nvt = read(rel)
+          nvt = replace_once(
+              nvt,
+              "#if 0 // TODO: add doubleclick\\nextern void dsi_panel_doubleclick_enable(bool on);\\n#endif",
+              "#if defined(CONFIG_DRM_PANEL) && defined(CONFIG_MACH_XIAOMI_SDM845)\\nextern void dsi_panel_doubleclick_enable(bool on);\\n#endif",
+              "NVT DSI setter declaration")
+          for state in ("true", "false"):
+              pattern = r"(?m)^(\\s*)#if 0\\n\\s*dsi_panel_doubleclick_enable\\(" + state + r"\\);\\n\\s*#endif$"
+              nvt, count = re.subn(
+                  pattern,
+                  "#if defined(CONFIG_DRM_PANEL) && defined(CONFIG_MACH_XIAOMI_SDM845)\\n\\1dsi_panel_doubleclick_enable(" + state + ");\\n\\1#endif",
+                  nvt, count=1)
+              if count != 1:
+                  raise SystemExit("NVT disabled DSI hold call not found exactly once: " + state)
+          write(rel, nvt)
+
+          # FTS previously suspended only on DRM_EVENT_BLANK, after the in-cell
+          # panel had already powered down and touch I2C could NACK. Match
+          # Akedore: suspend at DRM_EARLY_EVENT_BLANK and retain panel power
+          # only while the FTS gesture mode is enabled.
+          rel = "drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c"
+          fts = read(rel)
+          old = """#ifdef CONFIG_DRM_PANEL
+          /*****************************************************************************
+          *  Name: fb_notifier_callback
+          *  Brief:
+          *  Input:
+          *  Output:
+          *  Return:
+          *****************************************************************************/
+          static int fb_notifier_callback(struct notifier_block *self, unsigned long event, void *data)
+          {
+          \	struct drm_notify_data *evdata = data;
+          \	int *blank;
+          \	struct fts_ts_data *fts_data = container_of(self, struct fts_ts_data, fb_notif);
+
+          \	if (evdata && evdata->data && event == DRM_EVENT_BLANK && fts_data && fts_data->client) {
+          \	\tblank = evdata->data;
+          \	\tflush_workqueue(fts_data->event_wq);
+
+          \	\tif (*blank == DRM_BLANK_UNBLANK)
+          \	\t\tqueue_work(fts_data->event_wq, &fts_data->resume_work);
+          \	\telse if (*blank == DRM_BLANK_POWERDOWN)
+          \	\t\tqueue_work(fts_data->event_wq, &fts_data->suspend_work);
+          \	}
+
+          \	return 0;
+          }
+          """
+          new = """#ifdef CONFIG_DRM_PANEL
+          extern void dsi_panel_doubleclick_enable(bool on);
+          extern bool fts_gesture_enabled(void);
+
+          /* Arm touch gesture before DSI panel power-down; resume after unblank. */
+          static int fb_notifier_callback(struct notifier_block *self, unsigned long event, void *data)
+          {
+          \	struct drm_notify_data *evdata = data;
+          \	int *blank;
+          \	struct fts_ts_data *fts_data = container_of(self, struct fts_ts_data, fb_notif);
+          \	static bool panel_kept_on;
+
+          \	if (!(evdata && evdata->data && fts_data && fts_data->client))
+          \	\treturn 0;
+          \	blank = evdata->data;
+
+          \	if (event == DRM_EARLY_EVENT_BLANK && *blank == DRM_BLANK_POWERDOWN) {
+          \	\tflush_workqueue(fts_data->event_wq);
+          #if FTS_GESTURE_EN
+          \	\tif (fts_gesture_enabled()) {
+          \	\t\tdsi_panel_doubleclick_enable(true);
+          \	\t\tpanel_kept_on = true;
+          \	\t}
+          #endif
+          \	\tfts_ts_suspend(&fts_data->client->dev);
+          \	} else if (event == DRM_EVENT_BLANK && *blank == DRM_BLANK_UNBLANK) {
+          \	\tif (panel_kept_on) {
+          \	\t\tdsi_panel_doubleclick_enable(false);
+          \	\t\tpanel_kept_on = false;
+          \	\t}
+          \	\tflush_workqueue(fts_data->event_wq);
+          \	\tqueue_work(fts_data->event_wq, &fts_data->resume_work);
+          \	}
+
+          \	return 0;
+          }
+          """
+          if fts.count(old) != 1:
+              raise SystemExit("FTS late-only DRM notifier anchor missing/ambiguous")
+          write(rel, fts.replace(old, new, 1))
+
+          # The target FTS gesture source did not export the state predicate
+          # used by Akedore's callback; expose the existing mode bit safely.
+          rel = "drivers/input/touchscreen/focaltech_touch_mi/focaltech_gesture.c"
+          gesture = read(rel)
+          gesture = replace_once(
+              gesture,
+              "int fts_gesture_suspend(struct i2c_client *client)\\n{",
+              "bool fts_gesture_enabled(void)\\n{\\n\\treturn fts_gesture_data.mode == ENABLE;\\n}\\n\\nint fts_gesture_suspend(struct i2c_client *client)\\n{",
+              "FTS gesture state accessor")
+          write(rel, gesture)
+          rel = "drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h"
+          header = read(rel)
+          header = replace_once(
+              header,
+              "int fts_gesture_suspend(struct i2c_client *i2c_client);",
+              "int fts_gesture_suspend(struct i2c_client *i2c_client);\\nbool fts_gesture_enabled(void);",
+              "FTS gesture accessor prototype")
+          write(rel, header)
+
+          # Final source assertions are hard failures, not advisory audit text.
+          nvt = read("drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
+          fts = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c")
+          gesture = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_gesture.c")
+          header = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h")
+          checks = {
+              "NVT active panel-hold pair": nvt.count("dsi_panel_doubleclick_enable(true);") == 1 and nvt.count("dsi_panel_doubleclick_enable(false);") == 1,
+              "FTS early blank suspend": "DRM_EARLY_EVENT_BLANK" in fts and "fts_ts_suspend(&fts_data->client->dev);" in fts,
+              "FTS panel-hold pair": fts.count("dsi_panel_doubleclick_enable(true);") == 1 and fts.count("dsi_panel_doubleclick_enable(false);") == 1,
+              "FTS gesture accessor": "bool fts_gesture_enabled(void)" in gesture and "bool fts_gesture_enabled(void);" in header,
+          }
+          if not all(checks.values()):
+              raise SystemExit("DT2W source verification failed: " + repr(checks))
+          with open(report, "w") as f:
+              f.write("Akedore Beryllium DT2W source integration\\n")
+              for name, ok in required + list(checks.items()):
+                  f.write(name + ": " + ("PASS" if ok else "FAIL") + "\\n")
+              f.write("NVT: existing DRM early-blank callback now actively holds DSI panel power while gesture mode is enabled.\\n")
+              f.write("FTS: suspend moved to DRM_EARLY_EVENT_BLANK; panel hold is released on DRM_EVENT_BLANK/UNBLANK.\\n")
+          print(open(report).read())
+          PY
+
       - name: Capture raw NVT gesture packets before protocol mapping
         if: env.PANEL_VARIANT == 'NVT'
         run: |
