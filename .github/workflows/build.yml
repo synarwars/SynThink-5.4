@@ -1093,8 +1093,16 @@ jobs:
               "     < $(@D)/.$(@F).genksyms.i"
           ])
           s = s[:start] + new + s[end:]
+          # llvm-objdump is an LLVM tool; grep -q exits as soon as it sees a match,
+          # closing the pipe early and making llvm-objdump report an LLVM Broken pipe.
+          # Drain the complete output instead, while preserving grep's match status.
+          marker = "grep -q __ksymtab"
+          count = s.count(marker)
+          if count < 1:
+              raise SystemExit("Could not find llvm-objdump __ksymtab early-exit checks")
+          s = s.replace(marker, "grep __ksymtab >/dev/null")
           open(p, "w").write(s)
-          print("genksyms uses file-backed preprocessing; trap removes the temp file and preserves both tool exit codes.")
+          print(f"genksyms C input is file-backed; changed {count} llvm-objdump/grep -q checks to drain output and avoid SIGPIPE.")
           PY
       - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
         id: build
