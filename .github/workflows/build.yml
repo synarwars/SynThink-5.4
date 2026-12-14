@@ -940,6 +940,158 @@ jobs:
           ! grep -q 'U32 const current' "$ROOT/lib/lz4/lz4.c"
           grep -q 'U32 const current' <(curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.c")
           sha256sum "$ROOT/lib/lz4/lz4.c" "$ROOT/lib/lz4/lz4.h" "$ROOT/lib/lz4/lz4_kern.c" | tee "$RUNNER_TEMP/lz4-source-sha256.txt"
+      - name: Run upstream LZ4 v1.11.1 round-trip tests and prepare NTSYNC device self-test
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          TEST="$RUNNER_TEMP/sync-tests"
+          OUT="$RUNNER_TEMP/synthink-output"
+          REF="aa4647fad575d01a874aaaadcdbe8e6a40e072f5"
+          mkdir -p "$TEST" "$OUT"
+
+          # Test the exact pinned upstream release as a userspace library. This
+          # is deliberately separate from the kernel build/source assertions.
+          for file in lz4.c lz4.h lz4hc.c lz4hc.h; do
+            curl --fail --location --retry 5 --retry-all-errors \
+              "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/$file" -o "$TEST/$file"
+          done
+          cat > "$TEST/lz4-roundtrip.c" <<'C'
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include "lz4.h"
+          #include "lz4hc.h"
+
+          static unsigned int seed = 0x51A7C0DEu;
+          static unsigned int rnd(void) {
+              seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+              return seed;
+          }
+          static int run_case(int n, int pattern, int hc) {
+              char *src = malloc((size_t)n + 1);
+              char *dst = malloc((size_t)LZ4_compressBound(n) + 1);
+              char *out = malloc((size_t)n + 1);
+              int c, d, i;
+              if (!src || !dst || !out) return 1;
+              for (i = 0; i < n; ++i) {
+                  if (pattern == 0) src[i] = (char)('A' + (i % 3));
+                  else if (pattern == 1) src[i] = (char)(i & 0xff);
+                  else src[i] = (char)rnd();
+              }
+              c = hc ? LZ4_compress_HC(src, dst, n, LZ4_compressBound(n), 12)
+                     : LZ4_compress_default(src, dst, n, LZ4_compressBound(n));
+              if (c <= 0) {
+                  fprintf(stderr, "compress failed n=%d pattern=%d hc=%d\n", n, pattern, hc);
+                  return 2;
+              }
+              d = LZ4_decompress_safe(dst, out, c, n);
+              if (d != n || memcmp(src, out, (size_t)n)) {
+                  fprintf(stderr, "round-trip mismatch n=%d pattern=%d hc=%d decoded=%d\n",
+                          n, pattern, hc, d);
+                  return 3;
+              }
+              free(src); free(dst); free(out);
+              return 0;
+          }
+          int main(void) {
+              const int sizes[] = {1, 15, 64, 4096, 65536, 1048576};
+              unsigned int i; int p, hc;
+              for (i = 0; i < sizeof(sizes)/sizeof(sizes[0]); ++i)
+                  for (p = 0; p < 3; ++p)
+                      for (hc = 0; hc < 2; ++hc)
+                          if (run_case(sizes[i], p, hc)) return 1;
+              puts("PASS: LZ4 v1.11.1 block compression/decompression round-trip: 36 cases.");
+              return 0;
+          }
+          C
+          gcc -O2 -Wall -Wextra -I"$TEST" "$TEST/lz4-roundtrip.c" \
+            "$TEST/lz4.c" "$TEST/lz4hc.c" -o "$TEST/lz4-roundtrip"
+          "$TEST/lz4-roundtrip" | tee "$OUT/lz4-roundtrip-report.txt"
+          {
+            echo "Pinned upstream commit: $REF"
+            sha256sum "$TEST/lz4.c" "$TEST/lz4.h" "$TEST/lz4hc.c" "$TEST/lz4hc.h"
+            echo "Note: this validates upstream userspace LZ4 round-trips; it does not by itself prove the running kernel's ZRAM path."
+          } >> "$OUT/lz4-roundtrip-report.txt"
+
+          # Build an ARM64 static device-side test using the exact NTSYNC UAPI
+          # header imported into this kernel. It exercises event and semaphore
+          # create/read/set/reset/release plus WAIT_ANY once run as root on-device.
+          cat > "$TEST/ntsync-selftest.c" <<'C'
+          #define _GNU_SOURCE
+          #include <errno.h>
+          #include <fcntl.h>
+          #include <stdint.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <sys/ioctl.h>
+          #include <unistd.h>
+          #include <linux/ntsync.h>
+
+          #define FAIL(msg) do { perror(msg); return 1; } while (0)
+          int main(void) {
+              int dev, ev, sem, rc;
+              struct ntsync_event_args ea = { .manual = 1, .signaled = 0 };
+              struct ntsync_event_args er;
+              struct ntsync_sem_args sa = { .count = 1, .max = 2 }, sr;
+              struct ntsync_wait_args wa;
+              uint32_t prev, release = 1;
+              dev = open("/dev/ntsync", O_RDWR | O_CLOEXEC);
+              if (dev < 0) FAIL("open /dev/ntsync (run as root)");
+              ev = ioctl(dev, NTSYNC_IOC_CREATE_EVENT, &ea);
+              if (ev < 0) FAIL("NTSYNC_IOC_CREATE_EVENT");
+              memset(&er, 0, sizeof(er));
+              if (ioctl(ev, NTSYNC_IOC_EVENT_READ, &er) || er.signaled != 0) {
+                  fprintf(stderr, "event initial state mismatch\n"); return 2;
+              }
+              prev = 99;
+              if (ioctl(ev, NTSYNC_IOC_EVENT_SET, &prev) || prev != 0) {
+                  fprintf(stderr, "event set/previous-state mismatch\n"); return 3;
+              }
+              memset(&er, 0, sizeof(er));
+              if (ioctl(ev, NTSYNC_IOC_EVENT_READ, &er) || er.signaled != 1) {
+                  fprintf(stderr, "event set state mismatch\n"); return 4;
+              }
+              prev = 99;
+              if (ioctl(ev, NTSYNC_IOC_EVENT_RESET, &prev) || prev != 1) {
+                  fprintf(stderr, "event reset/previous-state mismatch\n"); return 5;
+              }
+              sem = ioctl(dev, NTSYNC_IOC_CREATE_SEM, &sa);
+              if (sem < 0) FAIL("NTSYNC_IOC_CREATE_SEM");
+              memset(&wa, 0, sizeof(wa));
+              wa.timeout = 0;
+              wa.objs = (uint64_t)(uintptr_t)&sem;
+              wa.count = 1;
+              wa.owner = (uint32_t)getpid();
+              rc = ioctl(dev, NTSYNC_IOC_WAIT_ANY, &wa);
+              if (rc || wa.index != 0) {
+                  if (rc) FAIL("NTSYNC_IOC_WAIT_ANY");
+                  fprintf(stderr, "WAIT_ANY returned unexpected index\n"); return 6;
+              }
+              memset(&sr, 0, sizeof(sr));
+              if (ioctl(sem, NTSYNC_IOC_SEM_READ, &sr) || sr.count != 0 || sr.max != 2) {
+                  fprintf(stderr, "semaphore consume/read mismatch\n"); return 7;
+              }
+              if (ioctl(sem, NTSYNC_IOC_SEM_RELEASE, &release) || release != 0) {
+                  fprintf(stderr, "semaphore release/previous-count mismatch\n"); return 8;
+              }
+              memset(&sr, 0, sizeof(sr));
+              if (ioctl(sem, NTSYNC_IOC_SEM_READ, &sr) || sr.count != 1) {
+                  fprintf(stderr, "semaphore post-release state mismatch\n"); return 9;
+              }
+              close(sem); close(ev); close(dev);
+              puts("PASS: NTSYNC event + semaphore ioctl operations and WAIT_ANY.");
+              return 0;
+          }
+          C
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra \
+            -I"$ROOT/include/uapi" "$TEST/ntsync-selftest.c" \
+            -o "$OUT/ntsync-selftest-arm64"
+          file "$OUT/ntsync-selftest-arm64" | tee "$OUT/ntsync-selftest-build.txt"
+          sha256sum "$OUT/ntsync-selftest-arm64" >> "$OUT/ntsync-selftest-build.txt"
+          echo "NTSYNC device-side ioctl test is compiled for ARM64; it must be executed as root on the target phone. CI cannot claim runtime success." \
+            >> "$OUT/ntsync-selftest-build.txt"
+
       - name: Integrate BakaSU with Linux 5.4 manual hooks
         run: |
           set -euxo pipefail
@@ -1285,6 +1437,8 @@ jobs:
           cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/panel-touch-gpu-audit.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/lz4-roundtrip-report.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/ntsync-selftest-build.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/SHA256.txt" "$OUT/" 2>/dev/null
           {
