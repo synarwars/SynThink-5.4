@@ -1,0 +1,68 @@
+name: MGLRU 5.4 backport compatibility audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/mglru-5.4]
+    paths:
+      - ".github/workflows/mglru-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y git unzip python3
+
+      - name: Download exact SynThink 5.4.302 source
+        env:
+          SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+          unzip -t "$RUNNER_TEMP/source.zip" >/dev/null
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/src"
+          echo "ROOT=$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp" >> "$GITHUB_ENV"
+          test -f "$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp/Makefile"
+
+      - name: Resolve Android Common 5.4 refs and inspect full MGLRU dependency surface
+        run: |
+          set -euo pipefail
+          {
+            echo "=== SynThink source identity ==="
+            head -n 5 "$ROOT/Makefile"
+            echo "=== Baseline memory-management configuration ==="
+            grep -nE 'CONFIG_(MEMCG|MEMCG_SWAP|ZSMALLOC|ZRAM|COMPACTION|MIGRATION|NUMA|TRANSPARENT_HUGEPAGE|LRU_GEN|LRU_GEN_ENABLED)=' "$ROOT/arch/arm64/configs/vendor/hydra_defconfig" || true
+            echo "=== Android Common candidate refs ==="
+            git ls-remote --heads https://android.googlesource.com/kernel/common 'refs/heads/android13-5.4' 'refs/heads/android14-5.4'
+            echo "=== Fetch android13-5.4 reference ==="
+            git clone --depth 1 --single-branch --branch android13-5.4 https://android.googlesource.com/kernel/common "$RUNNER_TEMP/common-5.4"
+            echo "=== MGLRU Kconfig and implementation anchors ==="
+            grep -RniE 'config LRU_GEN|LRU_GEN_ENABLED|lru_gen_enabled|lru_gen_add|lru_gen_del|lru_gen_init|lru_gen' "$RUNNER_TEMP/common-5.4/mm/Kconfig" "$RUNNER_TEMP/common-5.4/mm/Makefile" "$RUNNER_TEMP/common-5.4/mm" --include='*.c' --include='*.h' | head -n 1200 || true
+            echo "=== Files added/changed in MGLRU-bearing reference versus SynThink ==="
+            for f in mm/Kconfig mm/Makefile mm/vmscan.c mm/swap.c mm/swap_state.c mm/memcontrol.c mm/rmap.c mm/migrate.c mm/huge_memory.c include/linux/mm_inline.h include/linux/mm_types.h include/linux/swap.h include/linux/memcontrol.h; do
+              if [ -f "$RUNNER_TEMP/common-5.4/$f" ] && [ -f "$ROOT/$f" ]; then
+                printf '%s ' "$f"
+                diff -q "$ROOT/$f" "$RUNNER_TEMP/common-5.4/$f" >/dev/null && echo identical || echo differs
+              else
+                echo "MISSING: $f"
+              fi
+            done
+            echo "=== Reference MGLRU configuration options ==="
+            grep -n -A35 -B5 'config LRU_GEN' "$RUNNER_TEMP/common-5.4/mm/Kconfig" || true
+            echo "=== Do not cherry-pick whole files ==="
+            echo "This report is an audit only. A safe backport requires commit-by-commit dependency resolution and build validation against the exact SynThink base."
+          } | tee "$RUNNER_TEMP/mglru-audit.txt"
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthink-mglru-compatibility-audit
+          path: ${{ runner.temp }}/mglru-audit.txt
+          if-no-files-found: error
+          retention-days: 14
