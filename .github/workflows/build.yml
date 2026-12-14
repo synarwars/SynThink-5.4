@@ -1063,6 +1063,39 @@ jobs:
             echo "Dedicated QCOM PON reset driver not enabled; msm-poweroff path remains selected."
           fi
 
+      - name: Isolate genksyms input and capture parser failures
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          python3 - "$ROOT/scripts/Makefile.build" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          old = """cmd_gensymtypes_c =                                                         \\
+              $(CPP) -D__GENKSYMS__ $(c_flags) $< |                                   \\
+              scripts/genksyms/genksyms $(if $(1), -T $(2))                           \\
+               $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS))                             \\
+               $(if $(KBUILD_PRESERVE),-p)                                            \\
+               -r $(firstword $(wildcard $(2:.symtypes=.symref) /dev/null))"""
+          new = """cmd_gensymtypes_c =                                                         \\
+              $(CPP) -D__GENKSYMS__ $(c_flags) $< > $(@D)/.$(@F).genksyms.i &&        \\
+              scripts/genksyms/genksyms $(if $(1), -T $(2))                           \\
+               $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS))                             \\
+               $(if $(KBUILD_PRESERVE),-p)                                            \\
+               -r $(firstword $(wildcard $(2:.symtypes=.symref) /dev/null))           \\
+               < $(@D)/.$(@F).genksyms.i;                                             \\
+              genksyms_rc=$?;                                                       \\
+              rm -f $(@D)/.$(@F).genksyms.i;                                          \\
+              test $genksyms_rc -eq 0"""
+          if s.count(old) != 1:
+              raise SystemExit("Expected one stock cmd_gensymtypes_c rule; refusing to patch")
+          s = s.replace(old, new, 1)
+          if "genksyms.i" not in s or "cmd_gensymtypes_c =" not in s:
+              raise SystemExit("genksyms instrumentation verification failed")
+          open(p, "w").write(s)
+          print("genksyms now consumes a completed preprocessor file; CPP and parser exit statuses are preserved.")
+          PY
+
       - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
         id: build
         run: |
