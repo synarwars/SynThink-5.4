@@ -59,3 +59,15 @@ No experiment may be merged into Main Build without separate validation and user
 - Run #10 confirmed the first Simple LMK patch conflicts in `drivers/android/Kconfig`, `drivers/android/Makefile`, and `kernel/fork.c`; upstream source patch contexts do not match the Main-derived source snapshot.
 - Replaced `git am` with GNU `patch --fuzz=5` for Simple LMK and MGLRU, while rejecting any `.rej` files and running `git diff --check` after every patch. This tests context-tolerant application without silently accepting partial patches.
 - New run must confirm whether the full series applies; if it fails, use the precise reject files to hand-port the affected hunks. No kernel build or ZIP is claimed yet.
+
+
+## Update ledger — 2026-12-15 (MGLRU source correction)
+
+- Run #16 (`49420179452`) was inspected from its actual job log and diagnostic artifact. All 40 pinned upstream Simple LMK feature commits were applied; the workflow then failed at `test -s mglru-commits.txt` because the selected Android Common `android12-5.4` branch yielded no MGLRU commits matching the grep. Kernel configuration, compilation, and packaging were not reached.
+- Replaced the empty Android Common commit discovery with a pinned, page-based Linux 5.4 MGLRU port from `Madara273/Sakura.MTX-OP9-Pro`. The workflow applies:
+  - `adb0b97783850c50f53cc6902e31e9cbb084d188` — reintroduce multigenerational LRU reclaim support;
+  - `2c82a999547bd15792cce6a1ddd1bdd7de421cec` — remove stale swapcache charge-migration accounting required for MEMCG compatibility in that port;
+  - `f554652c66fc7a404722a6e8ad9999d032f41406` — ARM64 folded-P4D physical-address conversion.
+- This is a third-party Linux 5.4 port, not a claim that Android Common 5.4 itself contains MGLRU. The patches still require application against the exact SynThink source and a successful compiler/configuration run before being considered integrated.
+- The experiment keeps MEMCG, MEMCG_SWAP, PSI, ZRAM, and existing swap configuration; Simple LMK is selected while `CONFIG_ANDROID_LOW_MEMORY_KILLER` is disabled. No request was made to disable the preserved facilities.
+- Workflow correction committed as `8b6f98df54dd345c1fdeda63c76318c5c0fb0242` on `experiment/5.4`. No new Action run or build result is recorded yet; device validation remains pending.
