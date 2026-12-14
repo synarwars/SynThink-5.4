@@ -238,9 +238,9 @@ jobs:
           dts = os.path.join(root, "arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
           driver = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
           ds = open(dts).read()
-          # The uploaded device log proves this handset has the NVT controller.
-          # NVT successfully claims TLMM GPIO 31/32; FTS then fails its request
-          # for the same IRQ/reset lines with -EBUSY. Do not register both.
+          # Keep both panel alternatives declared. Only the controller physically
+          # present on a handset should pass its I2C identity check and claim GPIO.
+          # Disabling FTS globally breaks the known FTS-panel tester.
           start = ds.find("\tfocaltech@38 {")
           if start < 0:
               raise SystemExit("Focaltech node anchor missing")
@@ -248,15 +248,15 @@ jobs:
           if end < 0:
               raise SystemExit("Focaltech node terminator missing")
           node = ds[start:end]
-          if node.count('status = "disabled";') == 0:
-              node = node.replace('\t\tcompatible = "focaltech,focal";',
-                                  '\t\tcompatible = "focaltech,focal";\n\t\tstatus = "disabled";', 1)
-          elif node.count('status = "disabled";') != 1:
-              raise SystemExit("Focaltech status declaration is ambiguous")
+          node = node.replace('\n\t\tstatus = "disabled";', '')
+          if node.count('compatible = "focaltech,focal";') != 1:
+              raise SystemExit("Expected exactly one FTS compatible in focaltech node")
+          if 'status = "disabled";' in node:
+              raise SystemExit("FTS remains disabled; refusing to build")
           ds = ds[:start] + node + ds[end:]
           if ds.count('compatible = "novatek,NVT-ts";') != 1:
-              raise SystemExit("Expected exactly one active NVT node in Beryllium P0 DTS")
-          if 'focaltech@38 {\n\t\tcompatible = "focaltech,focal";\n\t\tstatus = "disabled";' not in ds:
+              raise SystemExit("Expected exactly one NVT node in Beryllium P0 DTS")
+          if 'focaltech@38 {\n\t\tcompatible = "focaltech,focal";\n\t\tstatus = "disabled";' in ds:
               raise SystemExit("FTS disable assertion failed")
           open(dts, "w").write(ds)
 
@@ -347,9 +347,11 @@ jobs:
           report = [
               "Device log: NVT IC probe succeeds and reads PID 5907; NVT requests TLMM IRQ GPIO 31.",
               "Device log: FTS probe fails requesting the same IRQ GPIO with -EBUSY after NVT has claimed it.",
-              "P0-family DTS now disables the non-present FTS alternative and keeps the detected NVT controller.",
+              "P0-family DTS keeps both NVT and FTS alternatives available; the matching physical controller must pass I2C probe.",
               "NVT enters gesture-wake mode only when gesture_enabled is set; otherwise it enters deep sleep and masks IRQ.",
               "NVT IRQ wake is balanced on resume and IRQ/pinctrl are restored idempotently.",
+              "FTS is no longer globally disabled; per-device I2C probe decides which physical panel driver binds.",
+              "Shared IRQ/reset GPIO ownership must be confirmed on both NVT and FTS devices in runtime logs.",
               "DT2W still requires on-device validation with the ROM gesture switch and the actual touch panel."
           ]
           with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "a") as f:
@@ -465,9 +467,37 @@ jobs:
           export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
           mkdir -p out
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" vendor/hydra_defconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
+          # Apply requested performance options only when the exact symbol exists
+          # in this source tree; record absent options instead of silently guessing.
+          python3 - "$ROOT" "$RUNNER_TEMP" <<'PY'
+          import glob, os, re, sys
+          root, tmp = sys.argv[1:]
+          files = glob.glob(root + "/**/Kconfig*", recursive=True)
+          text = "\n".join(open(p, errors="ignore").read() for p in files if os.path.isfile(p))
+          symbols = set(re.findall(r'^\\s*config\\s+([A-Z0-9_]+)', text, re.M))
+          wanted = ["SCHED_WALT", "SCHED_BORE", "PSI", "SCHED_HRTICK",
+                    "MSM_PERFORMANCE", "CPU_FREQ_DEFAULT_GOV_PERFORMANCE",
+                    "IOSCHED_CFQ", "DEFAULT_IOSCHED"]
+          present = [x for x in wanted if x in symbols]
+          missing = [x for x in wanted if x not in symbols]
+          hydra = sorted(x for x in symbols if "HYDRA" in x or "SCHED" in x and "HYBRID" in x)
+          with open(os.path.join(tmp, "performance-symbol-audit.txt"), "w") as f:
+              f.write("Requested exact symbols present: " + ", ".join(present) + "\\n")
+              f.write("Requested exact symbols absent: " + ", ".join(missing) + "\\n")
+              f.write("Hydra/hybrid scheduler candidates: " + ", ".join(hydra) + "\\n")
+          print(open(os.path.join(tmp, "performance-symbol-audit.txt")).read())
+          PY
+          for sym in SCHED_WALT SCHED_BORE PSI SCHED_HRTICK MSM_PERFORMANCE CPU_FREQ_DEFAULT_GOV_PERFORMANCE IOSCHED_CFQ; do
+            if grep -RqsE "^[[:space:]]*config[[:space:]]+$sym([[:space:]]|$)" --include='Kconfig*' .; then
+              scripts/config --file out/.config --enable "$sym"
+            fi
+          done
+          if grep -RqsE '^[[:space:]]*config[[:space:]]+DEFAULT_IOSCHED([[:space:]]|$)' --include='Kconfig*' .; then
+            scripts/config --file out/.config --set-str DEFAULT_IOSCHED cfq
+          fi
           scripts/config --file out/.config --enable KSU --enable KSU_MANUAL_HOOK --disable KSU_TRACEPOINT_HOOK --enable KSU_MULTI_MANAGER_SUPPORT --enable KSU_MANUAL_HOOK_AUTO_SETUID_HOOK --enable KSU_MANUAL_HOOK_AUTO_INITRC_HOOK --enable KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" olddefconfig 2>&1 | tee -a "$RUNNER_TEMP/configure.log"
-          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
+          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_SCHED_WALT|CONFIG_SCHED_BORE|CONFIG_PSI|CONFIG_SCHED_HRTICK|CONFIG_MSM_PERFORMANCE|CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE|CONFIG_IOSCHED_CFQ|CONFIG_DEFAULT_IOSCHED)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
           grep -q '^CONFIG_ARCH_SDM845=y$' out/.config
           grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
           grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
@@ -599,6 +629,7 @@ jobs:
           fi
           cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
           cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/performance-symbol-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
