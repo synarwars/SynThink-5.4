@@ -570,15 +570,18 @@ jobs:
           \t\tstruct dsi_display *dsi_display = display;
           \t\tstruct dsi_panel *dsi_panel = dsi_display->panel;
           \t\tint esd_rc = 0;
-          \t\tint esd_gpio;
-          \t\tint esd_irq;
+          \t\tint esd_gpio = -EINVAL;
+          \t\tint esd_irq = -EINVAL;
+          \t\tbool esd_gpio_requested = false;
 
           \t\tif (dsi_panel &&
           \t\t    gpio_is_valid(dsi_panel->esd_config.esd_err_irq_gpio)) {
           \t\t\tesd_gpio = dsi_panel->esd_config.esd_err_irq_gpio;
           \t\t\tesd_rc = gpio_request(esd_gpio, "dsi_esd_err");
-          \t\t\tif (!esd_rc)
+          \t\t\tif (!esd_rc) {
+          \t\t\t\tesd_gpio_requested = true;
           \t\t\t\tesd_rc = gpio_direction_input(esd_gpio);
+          \t\t\t}
           \t\t\tif (!esd_rc) {
           \t\t\t\tesd_irq = gpio_to_irq(esd_gpio);
           \t\t\t\tif (esd_irq < 0)
@@ -597,7 +600,7 @@ jobs:
           \t\t\t\t}
           \t\t\t}
           \t\t\tif (esd_rc) {
-          \t\t\t\tif (gpio_is_valid(esd_gpio))
+          \t\t\t\tif (esd_gpio_requested)
           \t\t\t\t\tgpio_free(esd_gpio);
           \t\t\t\tSDE_ERROR("failed to register panel ESD error IRQ, rc=%d\\n",
           \t\t\t\t\tesd_rc);
