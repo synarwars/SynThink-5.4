@@ -1098,6 +1098,7 @@ jobs:
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/panel-touch-gpu-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
