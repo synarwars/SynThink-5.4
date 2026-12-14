@@ -464,21 +464,52 @@ jobs:
                   raise SystemExit(label + ": expected one anchor, got " + str(count))
               return value.replace(old, new, 1)
 
-          # Verify the Beryllium DSI panel-hold implementation already present
-          # in this source archive, matching the Akedore reference.
-          panel_h = read("techpack/display/msm/dsi/dsi_panel.h")
-          panel_c = read("techpack/display/msm/dsi/dsi_panel.c")
-          required = [
-              ("panel flag", "bool tddi_doubleclick_flag;" in panel_h),
-              ("exported DSI setter", "EXPORT_SYMBOL(dsi_panel_doubleclick_enable);" in panel_c),
-              ("panel pointer assignment", "g_dt2w_panel = panel;" in panel_c),
-              ("regulator/reset guards", panel_c.count("!panel->tddi_doubleclick_flag") == 3),
-          ]
-          if not all(ok for _, ok in required):
-              raise SystemExit("Akedore DSI hold primitive incomplete: " + repr(required))
+          # Port the Akedore Beryllium DSI power-hold primitive into this source.
+          rel = "techpack/display/msm/dsi/dsi_panel.h"
+          panel_h = read(rel)
+          panel_h = replace_once(
+              panel_h,
+              "\tbool is_twm_en;\n\tbool skip_panel_off;\n",
+              "\tbool is_twm_en;\n\tbool skip_panel_off;\n\t/* Keep Beryllium TDDI panel powered while DT2W is armed. */\n\tbool tddi_doubleclick_flag;\n",
+              "DSI panel DT2W state")
+          write(rel, panel_h)
 
-          # NVT already receives DRM_EARLY_EVENT_BLANK, but both DSI hold calls
-          # and its declaration were disabled with #if 0.
+          rel = "techpack/display/msm/dsi/dsi_panel.c"
+          panel_c = read(rel)
+          panel_c = replace_once(
+              panel_c,
+              "static int dsi_panel_power_on(struct dsi_panel *panel)\n{\n\tint rc = 0;\n\n\trc = dsi_pwr_enable_regulator(&panel->power_info, true);",
+              "static int dsi_panel_power_on(struct dsi_panel *panel)\n{\n\tint rc = 0;\n\n#ifdef CONFIG_MACH_XIAOMI_SDM845\n\tif (!panel->tddi_doubleclick_flag)\n#endif\n\trc = dsi_pwr_enable_regulator(&panel->power_info, true);",
+              "DSI power-on regulator guard")
+          panel_c = replace_once(
+              panel_c,
+              "\tif (gpio_is_valid(panel->reset_config.reset_gpio) &&\n\t\t\t\t\t!panel->reset_gpio_always_on)\n\t\tgpio_set_value(panel->reset_config.reset_gpio, 0);",
+              "\tif (gpio_is_valid(panel->reset_config.reset_gpio) &&\n\t\t\t\t\t!panel->reset_gpio_always_on\n#ifdef CONFIG_MACH_XIAOMI_SDM845\n\t\t\t\t\t&& !panel->tddi_doubleclick_flag\n#endif\n\t\t\t\t\t)\n\t\tgpio_set_value(panel->reset_config.reset_gpio, 0);",
+              "DSI reset GPIO hold")
+          panel_c = replace_once(
+              panel_c,
+              "\trc = dsi_pwr_enable_regulator(&panel->power_info, false);\n\tif (rc)\n\t\tDSI_ERR(\"[%s] failed to enable vregs, rc=%d\\n\",\n\t\t\t\tpanel->name, rc);\n\n\treturn rc;\n}",
+              "#ifdef CONFIG_MACH_XIAOMI_SDM845\n\tif (!panel->tddi_doubleclick_flag)\n#endif\n\trc = dsi_pwr_enable_regulator(&panel->power_info, false);\n\tif (rc)\n\t\tDSI_ERR(\"[%s] failed to enable vregs, rc=%d\\n\",\n\t\t\t\tpanel->name, rc);\n\n\treturn rc;\n}",
+              "DSI power-off regulator guard")
+          panel_c = replace_once(
+              panel_c,
+              "struct dsi_panel *dsi_panel_get(struct device *parent,",
+              "#ifdef CONFIG_MACH_XIAOMI_SDM845\n/* Beryllium DT2W: touchscreen drivers hold the in-cell panel power/reset. */\nstatic struct dsi_panel *g_dt2w_panel;\nvoid dsi_panel_doubleclick_enable(bool on)\n{\n\tif (g_dt2w_panel)\n\t\tg_dt2w_panel->tddi_doubleclick_flag = on;\n}\nEXPORT_SYMBOL(dsi_panel_doubleclick_enable);\n#endif\n\nstruct dsi_panel *dsi_panel_get(struct device *parent,",
+              "DSI exported panel-hold setter")
+          panel_c = replace_once(
+              panel_c,
+              "\tmutex_init(&panel->panel_lock);\n\n\treturn panel;",
+              "\tmutex_init(&panel->panel_lock);\n#ifdef CONFIG_MACH_XIAOMI_SDM845\n\tg_dt2w_panel = panel;\n#endif\n\treturn panel;",
+              "DSI panel pointer registration")
+          panel_c = replace_once(
+              panel_c,
+              "void dsi_panel_put(struct dsi_panel *panel)\n{\n\tdrm_panel_remove(&panel->drm_panel);",
+              "void dsi_panel_put(struct dsi_panel *panel)\n{\n#ifdef CONFIG_MACH_XIAOMI_SDM845\n\tif (g_dt2w_panel == panel)\n\t\tg_dt2w_panel = NULL;\n#endif\n\tdrm_panel_remove(&panel->drm_panel);",
+              "DSI panel pointer cleanup")
+          write(rel, panel_c)
+
+          # NVT already receives DRM_EARLY_EVENT_BLANK, but its DSI hold calls
+          # were disabled with #if 0.
           rel = "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c"
           nvt = read(rel)
           nvt = replace_once(
@@ -496,9 +527,8 @@ jobs:
                   raise SystemExit("NVT disabled DSI hold call missing: " + state)
           write(rel, nvt)
 
-          # FTS currently suspends only on DRM_EVENT_BLANK, too late for the
-          # in-cell touch IC. Replace only its callback body with Akedore's
-          # early-blank suspend / unblank resume ordering.
+          # FTS previously suspended only on DRM_EVENT_BLANK, after the panel
+          # had powered down. Match Akedore's early-blank suspend ordering.
           rel = "drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c"
           fts = read(rel)
           cb = fts.index("static int fb_notifier_callback(")
@@ -550,7 +580,7 @@ jobs:
               gesture,
               "int fts_gesture_suspend(struct i2c_client *client)\n{",
               "bool fts_gesture_enabled(void)\n{\n\treturn fts_gesture_data.mode == ENABLE;\n}\n\nint fts_gesture_suspend(struct i2c_client *client)\n{",
-              "FTS gesture accessor")
+              "FTS gesture state accessor")
           write(rel, gesture)
           rel = "drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h"
           header = read(rel)
@@ -561,13 +591,17 @@ jobs:
               "FTS gesture accessor prototype")
           write(rel, header)
 
-          # Fail the build if either driver or the DSI hold path is incomplete.
+          # Hard assertions: fail before compile if either controller path is incomplete.
+          panel_h = read("techpack/display/msm/dsi/dsi_panel.h")
+          panel_c = read("techpack/display/msm/dsi/dsi_panel.c")
           nvt = read("drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
           fts = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c")
           gesture = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_gesture.c")
           header = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h")
           checks = {
-              "NVT active panel-hold pair": nvt.count("dsi_panel_doubleclick_enable(true);") == 1 and nvt.count("dsi_panel_doubleclick_enable(false);") == 1,
+              "DSI panel state and exported hook": "bool tddi_doubleclick_flag;" in panel_h and "EXPORT_SYMBOL(dsi_panel_doubleclick_enable);" in panel_c,
+              "DSI regulator/reset guards": panel_c.count("!panel->tddi_doubleclick_flag") == 3,
+              "NVT panel-hold pair": nvt.count("dsi_panel_doubleclick_enable(true);") == 1 and nvt.count("dsi_panel_doubleclick_enable(false);") == 1,
               "FTS early-blank suspend": "DRM_EARLY_EVENT_BLANK" in fts and "fts_ts_suspend(&fts_data->client->dev);" in fts,
               "FTS panel-hold pair": fts.count("dsi_panel_doubleclick_enable(true);") == 1 and fts.count("dsi_panel_doubleclick_enable(false);") == 1,
               "FTS gesture accessor": "bool fts_gesture_enabled(void)" in gesture and "bool fts_gesture_enabled(void);" in header,
@@ -576,7 +610,7 @@ jobs:
               raise SystemExit("DT2W source assertions failed: " + repr(checks))
           with open(report, "w") as f:
               f.write("Akedore Beryllium DT2W source integration\n")
-              for name, ok in required + list(checks.items()):
+              for name, ok in checks.items():
                   f.write(name + ": " + ("PASS" if ok else "FAIL") + "\n")
               f.write("NVT: enabled DSI panel hold around the existing DRM early-blank suspend callback.\n")
               f.write("FTS: suspend at DRM_EARLY_EVENT_BLANK and release panel hold on DRM_EVENT_BLANK/UNBLANK.\n")
