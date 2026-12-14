@@ -2,15 +2,6 @@ name: SynThink 5.4 Beryllium reference-matched build
 
 on:
   workflow_dispatch:
-    inputs:
-      panel_variant:
-        description: 'Physical touchscreen controller fitted to the target device'
-        required: true
-        type: choice
-        options:
-          - NVT
-          - FTS
-        default: NVT
   push:
     branches: [main, fix/hydra-stock-display-baseline]
     paths:
@@ -29,7 +20,7 @@ jobs:
     timeout-minutes: 180
     env:
       SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
-      PANEL_VARIANT: ${{ inputs.panel_variant || 'NVT' }}
+      PANEL_VARIANT: NVT # Change to FTS only for a confirmed FTS-panel target
       NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
       NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
       BAKASU_COMMIT: ee6f4c6d95aceb355856382e933b796e32df47d1
