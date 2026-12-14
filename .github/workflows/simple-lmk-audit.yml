@@ -1,0 +1,65 @@
+name: Simple LMK 5.4 compatibility audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/simple-lmk-5.4]
+    paths:
+      - ".github/workflows/simple-lmk-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y git unzip python3
+
+      - name: Download exact SynThink 5.4.302 source
+        env:
+          SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+          unzip -t "$RUNNER_TEMP/source.zip" >/dev/null
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/src"
+          echo "ROOT=$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp" >> "$GITHUB_ENV"
+          test -f "$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp/Makefile"
+
+      - name: Audit Simple LMK linux-5.4 branch and Android dependencies
+        run: |
+          set -euo pipefail
+          {
+            echo "=== SynThink source identity ==="
+            head -n 5 "$ROOT/Makefile"
+            echo "=== Existing LMK / MEMCG / PSI config ==="
+            grep -nE 'CONFIG_(ANDROID_LOW_MEMORY_KILLER|ANDROID_SIMPLE_LMK|MEMCG|MEMCG_SWAP|PSI|VM_PRESSURE|ZSMALLOC|ZRAM)=' "$ROOT/arch/arm64/configs/vendor/hydra_defconfig" || true
+            echo "=== Existing LMK implementation references ==="
+            grep -RniE 'ANDROID_LOW_MEMORY_KILLER|lowmemorykiller|vmpressure|CONFIG_PSI' "$ROOT/drivers/android" "$ROOT/mm" "$ROOT/init" 2>/dev/null | head -n 300 || true
+            echo "=== Upstream branch availability ==="
+            git ls-remote --heads https://github.com/kerneltoast/simple_lmk.git 'linux-5.4'
+            echo "=== Candidate source Kconfig dependency (reference patch) ==="
+            git clone --depth 1 --branch linux-5.4 https://github.com/kerneltoast/simple_lmk.git "$RUNNER_TEMP/simple_lmk"
+            grep -Rni -A12 -B3 'config ANDROID_SIMPLE_LMK' "$RUNNER_TEMP/simple_lmk/drivers/android/Kconfig" || true
+            echo "=== Candidate driver files ==="
+            test -f "$RUNNER_TEMP/simple_lmk/drivers/android/simple_lmk.c"
+            wc -l "$RUNNER_TEMP/simple_lmk/drivers/android/simple_lmk.c"
+            echo "=== Compatibility decision ==="
+            if grep -q '^CONFIG_MEMCG=y' "$ROOT/arch/arm64/configs/vendor/hydra_defconfig" && grep -Rqs 'depends on .*![[:space:]]*MEMCG' "$RUNNER_TEMP/simple_lmk/drivers/android/Kconfig"; then
+              echo "BLOCKED: candidate Simple LMK Kconfig excludes MEMCG, while Android userspace lmkd requires MEMCG. Do not enable both or remove MEMCG."
+            else
+              echo "Dependency review required; do not enable until all source references and lmkd requirements are verified."
+            fi
+          } | tee "$RUNNER_TEMP/simple-lmk-audit.txt"
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthink-simple-lmk-compatibility-audit
+          path: ${{ runner.temp }}/simple-lmk-audit.txt
+          if-no-files-found: error
+          retention-days: 14
