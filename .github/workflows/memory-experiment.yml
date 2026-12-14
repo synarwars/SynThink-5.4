@@ -5,7 +5,7 @@ on:
   push:
     branches: [experiment/5.4]
     paths:
-      - ".github/workflows/memory-experiment-build.yml"
+      - ".github/workflows/memory-experiment.yml"
       - "experiments/memory/**"
 
 permissions:
@@ -210,7 +210,7 @@ jobs:
           AK
           cp "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$AK3/Image.gz-dtb"
           (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" . -x ".git/*" "README.md" "*.git*")
-          unzip -t "$OUT/SynThink-5.4-Memory-Experiment-Beryllium.zip" >/dev/null || unzip -t "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" >/dev/null
+          unzip -t "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" >/dev/null
           sha256sum "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" > "$OUT/FLASHABLE-ZIP-SHA256.txt"
 
       - name: Collect diagnostics and upload experiment outputs
