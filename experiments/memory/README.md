@@ -44,3 +44,12 @@ No experiment may be merged into Main Build without separate validation and user
 - Simple LMK and Android Common MGLRU are integrated only in this experiment. Config assertions preserve MEMCG, MEMCG_SWAP, PSI, and ZRAM.
 - Run `49417092735` failed because broad commit matching included unrelated lowmemorykiller staging commits; it never reached MGLRU/config/build. Commit discovery is narrowed to `simple_lmk:` feature commits.
 - No ZIP is claimed until the corrected Action completes and its artifact is verified. Device boot/runtime validation remains separate from CI success.
+
+
+## Update ledger — 2026-12-14 (Action #10 failure audit)
+
+- Run #10: source archive download/hash verification passed; BakaSU manual-hook integration passed.
+- Failure occurred while applying the first upstream Simple LMK commit `1e1d1cc1f8cb8142e3d69fc570cd1648658a1bd9`.
+- MGLRU, toolchain, configuration, compilation, and ZIP packaging were skipped; no flashable ZIP was produced.
+- The previous failure handler redirected git-am stderr to a report but did not print that report before exiting, hiding the exact cause.
+- Both Simple LMK and MGLRU failure handlers now print diagnostics, working-tree status, and affected patch paths into Action logs and diagnostics. Next run gathers evidence before source changes.
