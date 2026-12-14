@@ -761,13 +761,38 @@ jobs:
         run: |
           set -euxo pipefail
           ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          REF="6f4ce6b867f682e65cf9b6a51abe903ea9215bdf"
+          REF="aa4647fad575d01a874aaaadcdbe8e6a40e072f5"
           curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.c" -o "$ROOT/lib/lz4/lz4.c"
           curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.h" -o "$ROOT/lib/lz4/lz4.h"
           python3 - "$ROOT" <<'PY'
           import os, sys
           root=sys.argv[1]; d=os.path.join(root,'lib/lz4')
           p=os.path.join(d,'lz4.c'); s=open(p).read()
+          # Exact v1.11.1 contains two local identifiers named "current".
+          # Linux defines current as get_current(), so rename only those two
+          # local variables and their references; do not substitute a later
+          # upstream snapshot for the requested release.
+          first_decl = "U32 const current = (U32)(forwardIp - base);"
+          second_decl = "U32 const current = (U32)(ip-base);"
+          if s.count(first_decl) != 1 or s.count(second_decl) != 1:
+              raise SystemExit("LZ4 v1.11.1 current-variable anchors missing or ambiguous")
+          first_start = s.index(first_decl)
+          first_end = s.index("} while(1);", first_start)
+          first_scope = s[first_start:first_end]
+          if first_scope.count("current") != 9:
+              raise SystemExit("Unexpected current identifier count in LZ4 first scope")
+          first_scope = first_scope.replace("current", "curIndex")
+          s = s[:first_start] + first_scope + s[first_end:]
+          second_start = s.index(second_decl)
+          second_end = s.index("/* Prepare next loop */", second_start)
+          second_scope = s[second_start:second_end]
+          if second_scope.count("current") != 8:
+              raise SystemExit("Unexpected current identifier count in LZ4 second scope")
+          second_scope = second_scope.replace("current", "curIndex")
+          s = s[:second_start] + second_scope + s[second_end:]
+          if s.count("U32 const curIndex =") != 2 or "U32 const current =" in s:
+              raise SystemExit("LZ4 v1.11.1 kernel current macro compatibility patch failed")
+
           # Avoid conflicting Clang stdint typedefs in the Linux kernel build.
           stdint_line = "# include <stdint.h>"
           kernel_stdint = """# ifdef __KERNEL__
@@ -910,8 +935,9 @@ jobs:
           grep -q '^#define LZ4_VERSION_MINOR   11' "$ROOT/lib/lz4/lz4.h"
           grep -q '^#define LZ4_VERSION_RELEASE  1' "$ROOT/lib/lz4/lz4.h"
           grep -q 'LZ4_DECOMPRESS_INPLACE_MARGIN(compressedSize).*+ 65' "$ROOT/lib/lz4/lz4.h"
-          grep -q 'curIndex' "$ROOT/lib/lz4/lz4.c"
+          test "$(grep -c 'U32 const curIndex =' "$ROOT/lib/lz4/lz4.c")" -eq 2
           ! grep -q 'U32 const current' "$ROOT/lib/lz4/lz4.c"
+          grep -q 'U32 const current' <(curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.c")
           sha256sum "$ROOT/lib/lz4/lz4.c" "$ROOT/lib/lz4/lz4.h" "$ROOT/lib/lz4/lz4_kern.c" | tee "$RUNNER_TEMP/lz4-source-sha256.txt"
       - name: Integrate BakaSU with Linux 5.4 manual hooks
         run: |
@@ -1210,14 +1236,28 @@ jobs:
           cp "$IMAGE" "$AK3/Image.gz-dtb"
           (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
           unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
-          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          ZIP="$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip"
+          ZIP_ENTRIES="$(unzip -Z1 "$ZIP")"
+          for required in \
+            "anykernel.sh" \
+            "Image.gz-dtb" \
+            "META-INF/com/google/android/update-binary" \
+            "META-INF/com/google/android/updater-script" \
+            "tools/ak3-core.sh" \
+            "LICENSE"; do
+            if ! printf '%s\\n' "$ZIP_ENTRIES" | grep -Fxq "$required"; then
+              echo "Flashable ZIP is missing required entry: $required" >&2
+              exit 1
+            fi
+          done
+          echo "Verified all required AnyKernel3 installer, script, kernel image and license entries."
           sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
           {
             echo "AnyKernel3 package assembled for POCO F1/Beryllium."
             echo "Kernel config starts from vendor/hydra_defconfig for stock Beryllium; custom boot config is not imported."
             echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
             echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
-            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "ZIP integrity and each required installer/kernel entry are checked individually in CI."
             echo "On-device flashing and successful boot remain unverified."
           } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
 
