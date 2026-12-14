@@ -829,9 +829,12 @@ jobs:
           shim = """#define LZ4_STATIC_LINKING_ONLY
           #include <linux/lz4.h>
           /* Preserve Linux 5.4's workspace-based compression call using upstream LZ4 1.11.1. */
-          #ifndef LZ4_MEM_COMPRESS
-          #define LZ4_MEM_COMPRESS LZ4_STREAMSIZE
-          #endif
+          /* LZ4 1.11.1 keeps the stream type opaque to this caller.
+          	 * Query the matching upstream workspace size instead of relying on
+          	 * the removed legacy LZ4_STREAMSIZE macro.
+          	 */
+          #undef LZ4_MEM_COMPRESS
+          #define LZ4_MEM_COMPRESS LZ4_sizeofState()
           #define LZ4_compress_default(src,dst,srcSize,dstCap,wrkmem) \\
               LZ4_compress_fast_extState((wrkmem),(src),(dst),(srcSize),(dstCap),1)
           """
