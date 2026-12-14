@@ -934,7 +934,8 @@ jobs:
           PY
           grep -q '^#define LZ4_VERSION_MINOR   11' "$ROOT/lib/lz4/lz4.h"
           grep -q '^#define LZ4_VERSION_RELEASE  1' "$ROOT/lib/lz4/lz4.h"
-          grep -q 'LZ4_DECOMPRESS_INPLACE_MARGIN(compressedSize).*+ 65' "$ROOT/lib/lz4/lz4.h"
+          grep -Fq '#define LZ4_DECOMPRESS_INPLACE_MARGIN(compressedSize)          (((compressedSize) >> 8) + 32)' "$ROOT/lib/lz4/lz4.h"
+          grep -Fq '#define LZ4_DECOMPRESS_INPLACE_BUFFER_SIZE(decompressedSize)   ((decompressedSize) + LZ4_DECOMPRESS_INPLACE_MARGIN(decompressedSize))' "$ROOT/lib/lz4/lz4.h"
           test "$(grep -c 'U32 const curIndex =' "$ROOT/lib/lz4/lz4.c")" -eq 2
           ! grep -q 'U32 const current' "$ROOT/lib/lz4/lz4.c"
           grep -q 'U32 const current' <(curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.c")
