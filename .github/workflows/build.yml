@@ -1096,11 +1096,9 @@ jobs:
           python3 - "$ROOT/include/uapi/linux/ntsync.h" "$TEST/userspace-include/linux/ntsync.h" <<'PY'
           import re, sys
           src = open(sys.argv[1]).read()
-          replacement = """#include <stdint.h>
-          typedef uint32_t __u32;
-          typedef uint64_t __u64;
-          typedef int64_t __s64;"""
-          src, n = re.subn(r"#include <linux/types.h>", lambda m: replacement, src)
+          # glibc's cross sysroot already defines Linux __u32/__u64/__s64
+          # through its standard UAPI headers; do not redeclare ABI typedefs.
+          src, n = re.subn(r"^#include <linux/types.h>\\s*$", "", src, flags=re.M)
           if n != 1: raise SystemExit("NTSYNC UAPI type include anchor missing or ambiguous")
           if not all(x in src for x in ("struct ntsync_sem_args", "struct ntsync_wait_args", "NTSYNC_IOC_WAIT_ANY")): raise SystemExit("NTSYNC UAPI declarations are incomplete")
           open(sys.argv[2], "w").write(src)
