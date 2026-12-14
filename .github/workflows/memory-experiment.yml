@@ -1,0 +1,115 @@
+name: SynThink 5.4 memory experiment (isolated)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/memory-lmk-mglru]
+    paths:
+      - ".github/workflows/memory-experiment.yml"
+      - "experiments/memory/**"
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Install audit tools
+        run: sudo apt-get update && sudo apt-get install -y git unzip python3
+
+      - name: Download the exact SynThink 5.4.302 source archive
+        env:
+          SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+          unzip -t "$RUNNER_TEMP/source.zip" >/dev/null
+          mkdir -p "$RUNNER_TEMP/source"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/source"
+          echo "ROOT=$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp" >> "$GITHUB_ENV"
+          test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
+          test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
+          sha256sum "$RUNNER_TEMP/source.zip" | tee "$RUNNER_TEMP/source.sha256"
+
+      - name: Audit Simple LMK compatibility without changing source
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/memory-experiment-audit.txt"
+          DEF="$ROOT/arch/arm64/configs/vendor/hydra_defconfig"
+          {
+            echo "=== BASELINE IDENTITY ==="
+            head -n 5 "$ROOT/Makefile"
+            echo
+            echo "=== BASELINE MEMORY / ZRAM CONFIG ==="
+            grep -nE 'CONFIG_(ANDROID_LOW_MEMORY_KILLER|ANDROID_SIMPLE_LMK|MEMCG|MEMCG_SWAP|PSI|ZSMALLOC|ZRAM|ZRAM_WRITEBACK|ZRAM_DEF_COMP|ZRAM_DEF_COMP_LZ4)=' "$DEF" || true
+            echo
+            echo "=== SIMPLE LMK UPSTREAM BRANCH ==="
+            git ls-remote --heads https://github.com/kerneltoast/simple_lmk.git refs/heads/linux-5.4
+            git clone --depth 1 --single-branch --branch linux-5.4 https://github.com/kerneltoast/simple_lmk.git "$RUNNER_TEMP/simple_lmk"
+            grep -n -A8 -B2 'config ANDROID_SIMPLE_LMK' "$RUNNER_TEMP/simple_lmk/drivers/android/Kconfig"
+            echo
+            echo "=== FAIL-CLOSED COMPATIBILITY GATE ==="
+            if grep -q '^CONFIG_MEMCG=y' "$DEF" && grep -q 'depends on !ANDROID_LOW_MEMORY_KILLER && !MEMCG && !PSI' "$RUNNER_TEMP/simple_lmk/drivers/android/Kconfig"; then
+              echo "BLOCKED: upstream Simple LMK explicitly requires MEMCG=n and PSI=n; SynThink baseline has MEMCG=y."
+              echo "No MEMCG/PSI/ZRAM option will be disabled to force this driver on."
+              echo "A compatible design or different LMK implementation is required before integration."
+            else
+              echo "Dependency review required; do not enable until all Android userspace requirements are proven."
+            fi
+          } | tee "$OUT"
+
+      - name: Audit Android Common 5.4 MGLRU references
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/memory-experiment-audit.txt"
+          {
+            echo
+            echo "=== ANDROID COMMON 5.4 BRANCH AVAILABILITY ==="
+            git ls-remote --heads https://android.googlesource.com/kernel/common \
+              refs/heads/android13-5.4 refs/heads/android14-5.4
+          } | tee -a "$OUT"
+
+          for branch in android13-5.4 android14-5.4; do
+            dir="$RUNNER_TEMP/common-$branch"
+            if git ls-remote --exit-code --heads https://android.googlesource.com/kernel/common "refs/heads/$branch" >/dev/null 2>&1; then
+              {
+                echo
+                echo "=== $branch ==="
+                git clone --depth 1 --single-branch --branch "$branch" https://android.googlesource.com/kernel/common "$dir"
+                echo "HEAD=$(git -C "$dir" rev-parse HEAD)"
+                echo "--- MGLRU implementation markers ---"
+                grep -RniE 'config LRU_GEN|LRU_GEN_ENABLED|lru_gen_enabled|lru_gen_add|lru_gen_del|lru_gen_init|lru_gen' "$dir/mm" "$dir/include/linux" \
+                  --include='*.c' --include='*.h' --include='Kconfig' | head -n 350 || true
+                echo "--- required file compatibility against SynThink 5.4.302 ---"
+                for f in mm/Kconfig mm/Makefile mm/vmscan.c mm/swap.c mm/swap_state.c mm/memcontrol.c mm/rmap.c mm/migrate.c mm/huge_memory.c include/linux/mm_inline.h include/linux/mm_types.h include/linux/swap.h include/linux/memcontrol.h; do
+                  if [ -f "$dir/$f" ] && [ -f "$ROOT/$f" ]; then
+                    printf '%s: ' "$f"
+                    diff -q "$ROOT/$f" "$dir/$f" >/dev/null && echo identical || echo differs
+                  else
+                    echo "$f: missing in one tree"
+                  fi
+                done
+              } 2>&1 | tee -a "$OUT"
+            else
+              echo "Branch $branch is unavailable; skipped." | tee -a "$OUT"
+            fi
+          done
+
+          {
+            echo
+            echo "=== SAFETY / INTEGRATION STATUS ==="
+            echo "This workflow is an audit gate only. It does not modify kernel source, defconfig, ZRAM, or the main branch."
+            echo "MGLRU must be backported as a complete dependency-closed patch series and compile-tested against the exact SynThink source before enabling CONFIG_LRU_GEN and CONFIG_LRU_GEN_ENABLED."
+            echo "Simple LMK must not be forced on while its upstream Kconfig excludes the baseline MEMCG/PSI configuration."
+            echo "No bootable experiment ZIP is claimed by this audit."
+          } | tee -a "$OUT"
+
+      - name: Upload compatibility report
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthink-memory-experiment-compatibility
+          path: ${{ runner.temp }}/memory-experiment-audit.txt
+          if-no-files-found: error
+          retention-days: 14
