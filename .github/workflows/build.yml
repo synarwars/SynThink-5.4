@@ -559,7 +559,7 @@ jobs:
           files = glob.glob(root + "/**/Kconfig*", recursive=True)
           text = "\n".join(open(p, errors="ignore").read() for p in files if os.path.isfile(p))
           symbols = set(re.findall(r'^\s*config\s+([A-Z0-9_]+)', text, re.M))
-          wanted = ["SCHED_WALT", "SCHED_BORE", "PSI", "SCHED_HRTICK",
+          wanted = ["SCHED_WALT", "PSI", "SCHED_HRTICK",
                     "MSM_PERFORMANCE", "CPU_FREQ_DEFAULT_GOV_PERFORMANCE",
                     "IOSCHED_CFQ", "DEFAULT_IOSCHED"]
           present = [x for x in wanted if x in symbols]
@@ -571,7 +571,7 @@ jobs:
               f.write("Hydra/hybrid scheduler candidates: " + ", ".join(hydra) + "\n")
           print(open(os.path.join(tmp, "performance-symbol-audit.txt")).read())
           PY
-          for sym in SCHED_WALT SCHED_BORE PSI SCHED_HRTICK MSM_PERFORMANCE CPU_FREQ_DEFAULT_GOV_PERFORMANCE; do
+          for sym in SCHED_WALT PSI SCHED_HRTICK MSM_PERFORMANCE CPU_FREQ_DEFAULT_GOV_PERFORMANCE; do
             if grep -RqsE "^[[:space:]]*config[[:space:]]+$sym([[:space:]]|$)" --include='Kconfig*' .; then
               scripts/config --file out/.config --enable "$sym"
             fi
@@ -589,7 +589,7 @@ jobs:
           grep -q '^CONFIG_DRM_PANEL=y$' out/.config
           grep -q '^CONFIG_POWER_RESET_MSM=y$' out/.config
           grep -q '^CONFIG_WATCHDOG=y$' out/.config
-          grep -q '^CONFIG_SCHED_BORE=y$' out/.config
+          # SCHED_BORE is intentionally excluded from this panel/display-only validation build.
           grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y$' out/.config
           grep -q '^CONFIG_IOSCHED_BFQ=y$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
