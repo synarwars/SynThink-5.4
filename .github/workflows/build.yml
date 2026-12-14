@@ -47,7 +47,7 @@ jobs:
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
 
-      - name: Audit Beryllium stock panel, touchscreen and GPU interconnect source before scheduler patch
+      - name: Audit Beryllium stock panel and touchscreen source baseline
         run: |
           set -euxo pipefail
           ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
@@ -95,21 +95,6 @@ jobs:
           PY
           test -s "$AUDIT"
 
-      - name: Apply pinned BORE 5.1.0 scheduler patch for Linux 5.4
-        run: |
-          set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          cd "$ROOT"
-          PATCH="$RUNNER_TEMP/bore-linux-5.4.patch"
-          curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/firelzrd/bore-scheduler/575c13bd2d8a0d96a2d445a87d5a71d20890b631/patches/legacy/linux-5.4-bore/0001-linux5.4.y-bore5.1.0.patch" -o "$PATCH"
-          test "$(git hash-object "$PATCH")" = "74c7dbd3a8bf4d98abfb0c6b826fcf33b04081c8"
-          patch --dry-run --fuzz=0 -p1 < "$PATCH"
-          patch --fuzz=0 -p1 < "$PATCH"
-          grep -q '^config SCHED_BORE$' init/Kconfig
-          grep -q 'CONFIG_SCHED_BORE' kernel/sched/fair.c
-          grep -q 'sched_bore' kernel/sysctl.c
-          echo "BORE 5.1.0 Linux 5.4 patch applied and source hooks verified." | tee "$RUNNER_TEMP/bore-patch-audit.txt"
-
       - name: Capture exact Beryllium display, GPU and restart source for targeted fixes
         run: |
           set -euxo pipefail
@@ -136,7 +121,7 @@ jobs:
               find "$d" -maxdepth 1 -type f \( -name '*.dtsi' -o -name 'sdm845*.dts' \) -exec cp --parents {} "$AUDIT/files/" \;
             fi
           done
-          for d in drivers/input drivers/power/reset drivers/soc/qcom drivers/gpu/msm drivers/gpu/drm/msm drivers/video/msm drivers/clk/qcom drivers/interconnect/qcom drivers/phy/qualcomm drivers/iommu; do
+          for d in drivers/input drivers/power/reset drivers/soc/qcom drivers/gpu/msm drivers/gpu/drm/msm drivers/video/msm drivers/clk/qcom drivers/interconnect/qcom drivers/phy/qualcomm drivers/iommu techpack/display; do
             if [ -d "$d" ]; then
               mkdir -p "$AUDIT/files/$(dirname "$d")"
               cp -a --parents "$d" "$AUDIT/files/"
