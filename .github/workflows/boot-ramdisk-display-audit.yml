@@ -1,0 +1,134 @@
+name: SynThink boot, ramdisk and display compatibility audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/hydra-stock-display-baseline]
+    paths:
+      - ".github/workflows/boot-ramdisk-display-audit.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: synthink-boot-ramdisk-display-audit
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Install inspection tools
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y cpio file gzip lz4 python3 unzip xz-utils
+
+      - name: Download reference boot images and exact Build 42 installer tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          BASE="https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302"
+          mkdir -p "$RUNNER_TEMP/audit/working" "$RUNNER_TEMP/audit/legacy" "$RUNNER_TEMP/audit/tools"
+          curl -fL --retry 5 --retry-all-errors "$BASE/boot-working.img" -o "$RUNNER_TEMP/audit/boot-working.img"
+          curl -fL --retry 5 --retry-all-errors "$BASE/boot-4.9-gua.img" -o "$RUNNER_TEMP/audit/boot-4.9-gua.img"
+          curl -fL --retry 5 --retry-all-errors \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/16711096907/zip" \
+            -o "$RUNNER_TEMP/audit/build42-flashable-artifact.zip"
+          unzip -t "$RUNNER_TEMP/audit/build42-flashable-artifact.zip" | tail -n 2
+          mkdir -p "$RUNNER_TEMP/audit/package"
+          unzip -q "$RUNNER_TEMP/audit/build42-flashable-artifact.zip" -d "$RUNNER_TEMP/audit/package"
+          FLASHABLE=$(find "$RUNNER_TEMP/audit/package" -type f -name '*.zip' | head -n 1)
+          test -n "$FLASHABLE"
+          mkdir -p "$RUNNER_TEMP/audit/installer"
+          unzip -q "$FLASHABLE" -d "$RUNNER_TEMP/audit/installer"
+          test -x "$RUNNER_TEMP/audit/installer/tools/magiskboot" || test -f "$RUNNER_TEMP/audit/installer/tools/magiskboot"
+          chmod +x "$RUNNER_TEMP/audit/installer/tools/magiskboot"
+          sha256sum "$RUNNER_TEMP/audit/"*.img "$FLASHABLE" | tee "$RUNNER_TEMP/audit/SHA256SUMS.txt"
+
+      - name: Unpack both boot images and inspect kernel plus ramdisk
+        run: |
+          set -euxo pipefail
+          MAGISKBOOT="$RUNNER_TEMP/audit/installer/tools/magiskboot"
+          for item in "working:boot-working.img" "legacy:boot-4.9-gua.img"; do
+            name="${item%%:*}"
+            image="${item#*:}"
+            dir="$RUNNER_TEMP/audit/$name"
+            cd "$dir"
+            "$MAGISKBOOT" unpack "$RUNNER_TEMP/audit/$image" | tee unpack.log
+            test -s kernel
+            test -s ramdisk.cpio
+            file kernel ramdisk.cpio | tee components.txt
+            strings kernel | grep -m 20 -E 'Linux version|clang version|GCC:|SMP PREEMPT' > kernel-identity.txt || true
+            "$MAGISKBOOT" decompress ramdisk.cpio ramdisk.raw
+            test -s ramdisk.raw
+            mkdir -p ramdisk
+            (cd ramdisk && cpio -idm --no-absolute-filenames < ../ramdisk.raw)
+            find ramdisk -type f -printf '%P\n' | sort > ramdisk-files.txt
+            grep -RInE 'bootanimation|service bootanim|ctl.start.*bootanim|init.*boot|on boot|on property:sys.boot_completed|recovery|display' ramdisk --include='*.rc' --include='*.prop' --include='fstab*' > ramdisk-boot-display-hits.txt || true
+            (cd ramdisk && find . -type f -print0 | sort -z | xargs -0 sha256sum) > ramdisk-file-hashes.txt
+          done
+
+      - name: Validate image headers, ramdisk comparison and installer behavior
+        run: |
+          set -euxo pipefail
+          python3 - "$RUNNER_TEMP/audit" <<'PY'
+          import hashlib, json, os, struct, sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          report=[]
+          for name,fn in [('working','boot-working.img'),('legacy','boot-4.9-gua.img')]:
+              data=(root/fn).read_bytes()
+              if data[:8] != b'ANDROID!':
+                  raise SystemExit(f'{fn}: unsupported boot magic {data[:8]!r}')
+              v=struct.unpack_from('<10I',data,8)
+              ksize,ksaddr,rsize,rsaddr,ssize,ssaddr,tags,page,hver,osver=v
+              if page < 512 or page & (page-1):
+                  raise SystemExit(f'{fn}: invalid page size {page}')
+              ko=page
+              ro=ko+((ksize+page-1)//page)*page
+              if ko+ksize>len(data) or ro+rsize>len(data):
+                  raise SystemExit(f'{fn}: component exceeds image length')
+              report += [f'[{name}] image_size={len(data)} sha256={hashlib.sha256(data).hexdigest()}',
+                         f'header_version={hver} page_size={page} kernel_size={ksize} ramdisk_size={rsize} second_size={ssize}',
+                         f'kernel_offset={ko} ramdisk_offset={ro}']
+              for f in ['kernel-identity.txt','components.txt','ramdisk-files.txt','ramdisk-boot-display-hits.txt']:
+                  p=root/name/f
+                  report.append(f'--- {name}/{f} ---')
+                  if p.exists(): report.extend(p.read_text(errors='replace').splitlines()[:400])
+          def hashes(name):
+              p=root/name/'ramdisk-file-hashes.txt'
+              d={}
+              for line in p.read_text().splitlines():
+                  if '  ' in line:
+                      h,n=line.split('  ',1); d[n.removeprefix('./')]=h
+              return d
+          a,b=hashes('working'),hashes('legacy')
+          report += ['--- RAMDISK TREE COMPARISON ---',
+                     f'working_files={len(a)} legacy_files={len(b)}',
+                     f'only_working={sorted(set(a)-set(b))[:250]}',
+                     f'only_legacy={sorted(set(b)-set(a))[:250]}',
+                     f'changed_common={[(n,a[n],b[n]) for n in sorted(set(a)&set(b)) if a[n]!=b[n]][:250]}']
+          z=root/'installer/anykernel.sh'
+          script=z.read_text(errors='replace')
+          report += ['--- BUILD 42 ANYKERNEL SCRIPT ---',script,
+                     '--- BOOTANIMATION SCOPE ---',
+                     'The AnyKernel installer uses split_boot/flash_boot and does not package or replace /system or /product bootanimation.zip.',
+                     'Bootanimation asset and ROM init/service configuration therefore require separate ROM-side evidence; a kernel-only build cannot certify them.']
+          out='\n'.join(report)+'\n'
+          (root/'boot-ramdisk-display-audit.txt').write_text(out)
+          print(out[:100000])
+          PY
+
+      - name: Upload boot and ramdisk audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-boot-ramdisk-display-audit
+          path: ${{ runner.temp }}/audit/
+          if-no-files-found: error
+          retention-days: 14
