@@ -779,6 +779,7 @@ jobs:
           if idx < 0: raise SystemExit('No include guard terminator in kernel LZ4 header')
           ks=ks[:idx]+compat_api+'\n'+ks[idx:]
           open(kp,'w').write(ks)
+          shutil.copyfile(kp, os.path.join(root,'include/linux/lz4.h'))
           open(os.path.join(d,'lz4_kern.h'),'w').write('''/* SPDX-License-Identifier: GPL-2.0 */
           #include <linux/slab.h>
           #include <linux/string.h>
