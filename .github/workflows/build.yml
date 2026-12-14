@@ -597,7 +597,8 @@ jobs:
           nvt = read("drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
           fts = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c")
           gesture = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_gesture.c")
-          header = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h")          checks = {
+          header = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h")
+          checks = {
               "DSI panel state and exported hook": "bool tddi_doubleclick_flag;" in panel_h and "EXPORT_SYMBOL(dsi_panel_doubleclick_enable);" in panel_c,
               "DSI regulator/reset guards": panel_c.count("!panel->tddi_doubleclick_flag") == 3,
               "NVT panel-hold pair": nvt.count("dsi_panel_doubleclick_enable(true);") == 1 and nvt.count("dsi_panel_doubleclick_enable(false);") == 1,
@@ -896,7 +897,8 @@ jobs:
               """#ifdef CONFIG_KSU_MANUAL_HOOK
           extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode,
                                           int *__unused_flags);
-          ksu_handle_faccessat(&dfd, &filename, &mode, NULL);          #endif
+          ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+          #endif
           \tres = user_path_at(dfd, filename, lookup_flags, &path);""")
           add_once("fs/stat.c",
               "error = user_path_at(dfd, filename, lookup_flags, &path);",
