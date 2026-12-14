@@ -128,7 +128,7 @@ jobs:
               raise SystemExit("NVT resume declaration anchor missing")
           resume = resume.replace(old, new, 1)
 
-          old = "\\tmutex_lock(&ts->lock);"
+          old = "\tmutex_lock(&ts->lock);"
           block = r""" 
           #if WAKEUP_GESTURE
           	if (nvt_irq_wake_enabled) {
@@ -140,8 +140,8 @@ jobs:
           	}
           #endif
           """
-          block = "\\n".join(line[10:] for line in block.splitlines() if line.strip())
-          new = old + "\\n" + block
+          block = block.strip()
+          new = old + "\n" + block
           if resume.count(old) != 1:
               raise SystemExit("NVT resume mutex anchor missing or ambiguous")
           resume = resume.replace(old, new, 1)
