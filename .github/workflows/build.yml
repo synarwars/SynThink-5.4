@@ -442,6 +442,189 @@ jobs:
           print("\\n".join(report))
           PY
 
+      - name: Restore Beryllium panel ESD error-flag IRQ recovery
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          python3 - "$ROOT" <<'PY'
+          import os, sys
+          root = sys.argv[1]
+          panel_h = os.path.join(root, "techpack/display/msm/dsi/dsi_panel.h")
+          panel_c = os.path.join(root, "techpack/display/msm/dsi/dsi_panel.c")
+          conn_h = os.path.join(root, "techpack/display/msm/sde/sde_connector.h")
+          conn_c = os.path.join(root, "techpack/display/msm/sde/sde_connector.c")
+          for path in (panel_h, panel_c, conn_h, conn_c):
+              if not os.path.isfile(path):
+                  raise SystemExit("Required Qualcomm display source missing: " + path)
+
+          h = open(panel_h).read()
+          old = "\tu32 groups;\n};\n"
+          new = "\tu32 groups;\n\t/* Optional panel error-flag GPIO and IRQ (Beryllium GPIO10). */\n\tint esd_err_irq_gpio;\n\tint esd_err_irq;\t\n\tunsigned long esd_err_irq_flags;\n};\n"
+          if h.count(old) != 1:
+              raise SystemExit("DSI panel ESD config structure anchor missing/ambiguous")
+          h = h.replace(old, new, 1)
+          open(panel_h, "w").write(h)
+
+          s = open(panel_c).read()
+          old = "\tint rc = 0;\n\tconst char *string;\n\tstruct drm_panel_esd_config *esd_config;\n"
+          new = "\tint rc = 0;\n\tenum of_gpio_flags irq_flags = 0;\n\tconst char *string;\n\tstruct drm_panel_esd_config *esd_config;\n"
+          if s.count(old) != 1:
+              raise SystemExit("DSI panel ESD local declaration anchor missing/ambiguous")
+          s = s.replace(old, new, 1)
+          old = "\tesd_config = &panel->esd_config;\n\tesd_config->status_mode = ESD_MODE_MAX;\n"
+          new = """\tesd_config = &panel->esd_config;
+          \tesd_config->status_mode = ESD_MODE_MAX;
+          \tesd_config->esd_err_irq = -EINVAL;
+          /* Beryllium routes the Tianma panel ESD error flag to GPIO10.
+           * This is distinct from TE; do not claim the TE GPIO for this panel.
+           */
+          esd_config->esd_err_irq_gpio = of_get_named_gpio_flags(
+          \t\tpanel->panel_of_node, "qcom,esd-err-irq-gpio", 0,
+          \t\t&irq_flags);
+          esd_config->esd_err_irq_flags = (unsigned long)irq_flags;
+          if (esd_config->esd_err_irq_gpio == -EPROBE_DEFER)
+          \treturn -EPROBE_DEFER;
+          if (gpio_is_valid(esd_config->esd_err_irq_gpio)) {
+          \tDSI_INFO("Panel ESD error-flag GPIO parsed: %d, irq flags=0x%lx\\n",
+          \t\tesd_config->esd_err_irq_gpio,
+          \t\tesd_config->esd_err_irq_flags);
+          \treturn 0;
+          }
+          """
+          if s.count(old) != 1:
+              raise SystemExit("DSI panel ESD parser anchor missing/ambiguous")
+          s = s.replace(old, new, 1)
+          open(panel_c, "w").write(s)
+
+          h = open(conn_h).read()
+          old = "\tbool esd_status_check;\n"
+          new = "\tbool esd_status_check;\n\tint esd_err_irq;\n\tint esd_err_irq_gpio;\t\n\tbool esd_err_irq_registered;\n"
+          if h.count(old) != 1:
+              raise SystemExit("SDE connector ESD state anchor missing/ambiguous")
+          h = h.replace(old, new, 1)
+          open(conn_h, "w").write(h)
+
+          s = open(conn_c).read()
+          include_anchor = '#include <linux/backlight.h>\n'
+          include_new = include_anchor + '#include <linux/gpio.h>\n#include <linux/interrupt.h>\n'
+          if s.count(include_anchor) != 1:
+              raise SystemExit("SDE connector include anchor missing/ambiguous")
+          s = s.replace(include_anchor, include_new, 1)
+
+          handler_anchor = """int sde_connector_esd_status(struct drm_connector *conn)
+          {"""
+          handler = """static irqreturn_t sde_connector_esd_err_irq_handler(int irq, void *data)
+          {
+          \tstruct sde_connector *conn = data;
+          \tstruct dsi_display *display;
+
+          \tif (!conn || !conn->display) {
+          \t\tSDE_ERROR("invalid connector for panel ESD IRQ\\n");
+          \t\treturn IRQ_HANDLED;
+          \t}
+          \tif (conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+          \t\treturn IRQ_HANDLED;
+
+          \tdisplay = (struct dsi_display *)conn->display;
+          \tif (!display->panel || !display->panel->panel_initialized)
+          \t\treturn IRQ_HANDLED;
+
+          \t_sde_connector_report_panel_dead(conn, false);
+          \treturn IRQ_HANDLED;
+          }
+
+          int sde_connector_esd_status(struct drm_connector *conn)
+          {"""
+          if s.count(handler_anchor) != 1:
+              raise SystemExit("SDE connector ESD status function anchor missing/ambiguous")
+          s = s.replace(handler_anchor, handler, 1)
+
+          old = """\t/* cancel if any pending esd work */
+          \tsde_connector_schedule_status_work(connector, false);
+
+          \tif (c_conn->ops.pre_destroy)"""
+          new = """\t/* cancel any pending ESD work and release the panel error-flag IRQ. */
+          \tsde_connector_schedule_status_work(connector, false);
+          \tif (c_conn->esd_err_irq_registered) {
+          \t\tfree_irq(c_conn->esd_err_irq, c_conn);
+          \t\tgpio_free(c_conn->esd_err_irq_gpio);
+          \t\tc_conn->esd_err_irq_registered = false;
+          \t}
+
+          \tif (c_conn->ops.pre_destroy)"""
+          if s.count(old) != 1:
+              raise SystemExit("SDE connector destroy ESD cleanup anchor missing/ambiguous")
+          s = s.replace(old, new, 1)
+
+          old = """\tINIT_DELAYED_WORK(&c_conn->status_work,
+          \t\t\tsde_connector_check_status_work);
+
+          \treturn &c_conn->base;"""
+          new = """\tINIT_DELAYED_WORK(&c_conn->status_work,
+          \t\t\tsde_connector_check_status_work);
+
+          \t/* Register the panel's dedicated ESD error-flag GPIO (not TE). */
+          \tc_conn->esd_err_irq = -EINVAL;
+          \tc_conn->esd_err_irq_gpio = -EINVAL;
+          \tif (connector_type == DRM_MODE_CONNECTOR_DSI && display) {
+          \t\tstruct dsi_display *dsi_display = display;
+          \t\tstruct dsi_panel *dsi_panel = dsi_display->panel;
+          \t\tint esd_rc = 0;
+          \t\tint esd_gpio;
+          \t\tint esd_irq;
+
+          \t\tif (dsi_panel &&
+          \t\t    gpio_is_valid(dsi_panel->esd_config.esd_err_irq_gpio)) {
+          \t\t\tesd_gpio = dsi_panel->esd_config.esd_err_irq_gpio;
+          \t\t\tesd_rc = gpio_request(esd_gpio, "dsi_esd_err");
+          \t\t\tif (!esd_rc)
+          \t\t\t\tesd_rc = gpio_direction_input(esd_gpio);
+          \t\t\tif (!esd_rc) {
+          \t\t\t\tesd_irq = gpio_to_irq(esd_gpio);
+          \t\t\t\tif (esd_irq < 0)
+          \t\t\t\t\tesd_rc = esd_irq;
+          \t\t\t\telse
+          \t\t\t\t\tesd_rc = request_threaded_irq(esd_irq, NULL,
+          \t\t\t\t\t\t\tsde_connector_esd_err_irq_handler,
+          \t\t\t\t\t\t\tdsi_panel->esd_config.esd_err_irq_flags |
+          \t\t\t\t\t\t\tIRQF_ONESHOT,
+          \t\t\t\t\t\t\t"dsi_esd_err", c_conn);
+          \t\t\t\tif (!esd_rc) {
+          \t\t\t\t\tc_conn->esd_err_irq = esd_irq;
+          \t\t\t\t\tc_conn->esd_err_irq_gpio = esd_gpio;
+          \t\t\t\t\tc_conn->esd_err_irq_registered = true;
+          \t\t\t\t\tdsi_panel->esd_config.esd_err_irq = esd_irq;
+          \t\t\t\t}
+          \t\t\t}
+          \t\t\tif (esd_rc) {
+          \t\t\t\tif (gpio_is_valid(esd_gpio))
+          \t\t\t\t\tgpio_free(esd_gpio);
+          \t\t\t\tSDE_ERROR("failed to register panel ESD error IRQ, rc=%d\\n",
+          \t\t\t\t\tesd_rc);
+          \t\t\t} else {
+          \t\t\t\tSDE_INFO("panel ESD error IRQ registered: gpio=%d irq=%d\\n",
+          \t\t\t\t\tesd_gpio, esd_irq);
+          \t\t\t}
+          \t\t}
+          \t}
+
+          \treturn &c_conn->base;"""
+          if s.count(old) != 1:
+              raise SystemExit("SDE connector init ESD registration anchor missing/ambiguous")
+          s = s.replace(old, new, 1)
+          open(conn_c, "w").write(s)
+
+          checks = {
+              "panel ESD GPIO parser": 'of_get_named_gpio_flags' in s or 'of_get_named_gpio_flags' in open(panel_c).read(),
+              "connector threaded IRQ handler": 'sde_connector_esd_err_irq_handler' in s,
+              "connector IRQ cleanup": 'free_irq(c_conn->esd_err_irq, c_conn)' in s,
+              "dedicated GPIO10 path": 'qcom,esd-err-irq-gpio' in open(panel_c).read(),
+          }
+          if not all(checks.values()):
+              raise SystemExit("Panel ESD IRQ source verification failed: " + repr(checks))
+          print("Beryllium ESD error-flag GPIO is parsed, requested, registered as a threaded IRQ, routed to panel-dead recovery, and released on connector teardown.")
+          PY
+
       - name: Integrate BakaSU with Linux 5.4 manual hooks
         run: |
           set -euxo pipefail
