@@ -3,7 +3,7 @@ name: SynThink 5.4 memory experiment (isolated)
 on:
   workflow_dispatch:
   push:
-    branches: [experiment/memory-lmk-mglru]
+    branches: [experiment/5.4]
     paths:
       - ".github/workflows/memory-experiment.yml"
       - "experiments/memory/**"
