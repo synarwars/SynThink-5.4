@@ -733,6 +733,13 @@ jobs:
           if ns.count(include_anchor) != 1:
               raise SystemExit("NTSYNC lockdep include anchor missing or ambiguous")
           ns = ns.replace(include_anchor, include_anchor + "\n" + compat_headers, 1)
+          # Enforce root-only access at the misc-device source, not only via Android ueventd.
+          mode_anchor = "\t.mode\t= 0666,"
+          if ns.count(mode_anchor) != 1:
+              raise SystemExit("NTSYNC misc-device mode anchor missing or ambiguous")
+          ns = ns.replace(mode_anchor, "\t.mode\t= 0600,", 1)
+          if "\t.mode\t= 0600," not in ns:
+              raise SystemExit("NTSYNC root-only device mode verification failed")
           open(np, "w").write(ns)
           block = 'config NTSYNC\n\ttristate "NT synchronization primitive emulation"\n\thelp\n\t  This driver provides kernel support for emulation of Windows NT synchronization primitives.\n\t  It is intended for Wine/Proton compatibility, not general Android frame pacing.\n'
           if "config NTSYNC" not in k:
