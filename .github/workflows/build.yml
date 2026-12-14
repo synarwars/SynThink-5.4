@@ -1071,29 +1071,23 @@ jobs:
           import sys
           p = sys.argv[1]
           s = open(p).read()
-          old = """cmd_gensymtypes_c =                                                         \\
-              $(CPP) -D__GENKSYMS__ $(c_flags) $< |                                   \\
-              scripts/genksyms/genksyms $(if $(1), -T $(2))                           \\
-               $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS))                             \\
-               $(if $(KBUILD_PRESERVE),-p)                                            \\
-               -r $(firstword $(wildcard $(2:.symtypes=.symref) /dev/null))"""
-          new = """cmd_gensymtypes_c =                                                         \\
-              $(CPP) -D__GENKSYMS__ $(c_flags) $< > $(@D)/.$(@F).genksyms.i &&        \\
-              scripts/genksyms/genksyms $(if $(1), -T $(2))                           \\
-               $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS))                             \\
-               $(if $(KBUILD_PRESERVE),-p)                                            \\
-               -r $(firstword $(wildcard $(2:.symtypes=.symref) /dev/null))           \\
-               < $(@D)/.$(@F).genksyms.i;                                             \\
-              genksyms_rc=$?;                                                       \\
-              rm -f $(@D)/.$(@F).genksyms.i;                                          \\
-              test $genksyms_rc -eq 0"""
-          if s.count(old) != 1:
-              raise SystemExit("Expected one stock cmd_gensymtypes_c rule; refusing to patch")
-          s = s.replace(old, new, 1)
-          if "genksyms.i" not in s or "cmd_gensymtypes_c =" not in s:
-              raise SystemExit("genksyms instrumentation verification failed")
+          start = s.find("cmd_gensymtypes_c =")
+          end = s.find("\n\nquiet_cmd_cc_symtypes_c", start)
+          if start < 0 or end < 0 or s.count("cmd_gensymtypes_c =") != 1:
+              raise SystemExit("Could not uniquely locate the stock genksyms command")
+          new = r"""cmd_gensymtypes_c =                                                         \
+              $(CPP) -D__GENKSYMS__ $(c_flags) $< > $(@D)/.$(@F).genksyms.i &&        \
+              scripts/genksyms/genksyms $(if $(1), -T $(2))                           \
+               $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS))                             \
+               $(if $(KBUILD_PRESERVE),-p)                                            \
+               -r $(firstword $(wildcard $(2:.symtypes=.symref) /dev/null))           \
+               < $(@D)/.$(@F).genksyms.i;                                             \
+              genksyms_rc=$$?;                                                       \
+              rm -f $(@D)/.$(@F).genksyms.i;                                          \
+              test $$genksyms_rc -eq 0"""
+          s = s[:start] + new + s[end:]
           open(p, "w").write(s)
-          print("genksyms now consumes a completed preprocessor file; CPP and parser exit statuses are preserved.")
+          print("Replaced exactly one genksyms command with file-backed input and preserved exit status.")
           PY
 
       - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
