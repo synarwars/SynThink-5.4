@@ -79,7 +79,7 @@ jobs:
           lines.append("NVT OF table currently matches novatek,NVT-ts: " + str('.compatible = "novatek,NVT-ts",' in nvt))
           lines.append("NVT OF table currently matches novatek,NVT-ts_mi845: " + str('.compatible = "novatek,NVT-ts_mi845",' in nvt))
           lines.append("NVT uses Android firmware request path: " + str("request_firmware" in read("drivers/input/touchscreen/nt36xxx_los/nt36xxx_fw_update.c")))
-          fw_names = sorted(set(re.findall(r'"([^"]+\\.fw)"', nvt)))
+          fw_names = sorted(set(re.findall(r'"([^"]+\.fw)"', nvt)))
           lines.append("NVT firmware names referenced in driver: " + (", ".join(fw_names) or "none found in driver text"))
           lines.append("FTS MI driver Kconfig exists: " + str("config TOUCHSCREEN_FTS_MI" in fts_k))
           lines.append("Both touch controller alternatives must remain available; runtime I2C identity and GPIO ownership require device validation.")
@@ -89,7 +89,7 @@ jobs:
           lines.append('SDM845 GPU DTS declares "gpu_icc_path": ' + str('"gpu_icc_path"' in gpu_dts))
           lines.append('SDM845 GPU DTS declares "l3_path": ' + str('"l3_path"' in gpu_dts))
           lines.append("A mismatch is recorded for provider/DTS review; no speculative interconnect node is inserted by this audit.")
-          open(out, "w").write("\\n".join(lines) + "\\n")
+          open(out, "w").write("\n".join(lines) + "\n")
           print(open(out).read())
           PY
           test -s "$AUDIT"
