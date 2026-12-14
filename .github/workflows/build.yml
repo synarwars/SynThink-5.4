@@ -709,6 +709,22 @@ jobs:
           mp = os.path.join(root, "drivers/misc/Makefile")
           k = open(kp).read()
           m = open(mp).read()
+          # Adapt lockdep helpers introduced after this Linux 5.4 baseline.
+          np = os.path.join(root, "drivers/misc/ntsync.c")
+          ns = open(np).read()
+          include_anchor = "#include <linux/spinlock.h>"
+          compat_headers = """#include <linux/lockdep.h>
+          #ifndef LOCK_STATE_NOT_HELD
+          #define LOCK_STATE_NOT_HELD 0
+          #endif
+          #ifndef lockdep_assert
+          #define lockdep_assert(condition) WARN_ON_ONCE(!(condition))
+          #endif
+          """
+          if ns.count(include_anchor) != 1:
+              raise SystemExit("NTSYNC lockdep include anchor missing or ambiguous")
+          ns = ns.replace(include_anchor, include_anchor + "\\n" + compat_headers, 1)
+          open(np, "w").write(ns)
           block = 'config NTSYNC\n\ttristate "NT synchronization primitive emulation"\n\thelp\n\t  This driver provides kernel support for emulation of Windows NT synchronization primitives.\n\t  It is intended for Wine/Proton compatibility, not general Android frame pacing.\n'
           if "config NTSYNC" not in k:
               anchor = 'source "drivers/misc/c2port/Kconfig"'
@@ -789,6 +805,10 @@ jobs:
           #include <linux/slab.h>
           #include <linux/string.h>
           #include <linux/types.h>
+          /* Prevent Linux's noinline macro expanding inside LZ4 attributes. */
+          #ifdef noinline
+          #undef noinline
+          #endif
           #define LZ4_memset(p,v,n) memset((p),(v),(n))
           #define LZ4_memcpy(d,s,n) memcpy((d),(s),(n))
           #define LZ4_memmove(d,s,n) memmove((d),(s),(n))
@@ -816,7 +836,7 @@ jobs:
           EXPORT_SYMBOL(LZ4_decompress_fast_usingDict);
           ''')
           open(os.path.join(d,'Makefile'),'w').write('''# SPDX-License-Identifier: GPL-2.0-only
-          ccflags-y += -O3 -DLZ4_FREESTANDING=1 -DLZ4_USER_MEMORY_FUNCTIONS=1 -DLZ4_FAST_DEC_LOOP=1 -DLZ4_STATIC_LINKING_ONLY
+          ccflags-y += -O3 -std=gnu99 -DLZ4_FREESTANDING=1 -DLZ4_USER_MEMORY_FUNCTIONS=1 -DLZ4_FAST_DEC_LOOP=1 -DLZ4_STATIC_LINKING_ONLY
           obj-y += lz4.o lz4_kern.o
           ''')
           # Adapt the one Linux 5.4 legacy caller at its translation unit, after all includes are known.
