@@ -1075,21 +1075,21 @@ jobs:
           end = s.find("\n\nquiet_cmd_cc_symtypes_c", start)
           if start < 0 or end < 0 or s.count("cmd_gensymtypes_c =") != 1:
               raise SystemExit("Could not uniquely locate the stock genksyms command")
-          new = r"""cmd_gensymtypes_c =                                                         \
-    $(CPP) -D__GENKSYMS__ $(c_flags) $< > $(@D)/.$(@F).genksyms.i &&        \
-    scripts/genksyms/genksyms $(if $(1), -T $(2))                           \
-     $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS))                             \
-     $(if $(KBUILD_PRESERVE),-p)                                            \
-     -r $(firstword $(wildcard $(2:.symtypes=.symref) /dev/null))           \
-     < $(@D)/.$(@F).genksyms.i;                                             \
-    genksyms_rc=$$?;                                                       \
-    rm -f $(@D)/.$(@F).genksyms.i;                                          \
-    test $$genksyms_rc -eq 0"""
+          new = "\n".join([
+              "cmd_gensymtypes_c = \\\",
+              "    $(CPP) -D__GENKSYMS__ $(c_flags) $< > $(@D)/.$(@F).genksyms.i; cpp_rc=$$$$?; \\\",
+              "    if [ $$$$cpp_rc -ne 0 ]; then rm -f $(@D)/.$(@F).genksyms.i; exit $$$$cpp_rc; fi; \\\",
+              "    scripts/genksyms/genksyms $(if $(1), -T $(2)) \\\",
+              "     $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS)) \\\",
+              "     $(if $(KBUILD_PRESERVE),-p) \\\",
+              "     -r $(firstword $(wildcard $(2:.symtypes=.symref) /dev/null)) \\\",
+              "     < $(@D)/.$(@F).genksyms.i; genksyms_rc=$$$$?; \\\",
+              "    rm -f $(@D)/.$(@F).genksyms.i; exit $$$$genksyms_rc"
+          ])
           s = s[:start] + new + s[end:]
           open(p, "w").write(s)
-          print("Replaced exactly one genksyms command with file-backed input and preserved exit status.")
+          print("genksyms now uses file-backed preprocessing and preserves both tool exit codes.")
           PY
-
       - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
         id: build
         run: |
