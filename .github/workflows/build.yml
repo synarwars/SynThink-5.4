@@ -717,6 +717,15 @@ jobs:
           #ifndef LOCK_STATE_NOT_HELD
           #define LOCK_STATE_NOT_HELD 0
           #endif
+          /*
+           * Linux 5.4 omits lockdep_is_held() entirely when CONFIG_LOCKDEP=n.
+           * Match the kernel's lockdep-disabled semantics: a lock assertion
+           * cannot be evaluated without lockdep, so report "held".
+           * With CONFIG_LOCKDEP=y the real lockdep_is_held() remains intact.
+           */
+          #ifndef lockdep_is_held
+          #define lockdep_is_held(lock) 1
+          #endif
           #ifndef lockdep_assert
           #define lockdep_assert(condition) WARN_ON_ONCE(!(condition))
           #endif
@@ -741,7 +750,7 @@ jobs:
               p = os.path.join(root, rel)
               if not os.path.isfile(p) or os.path.getsize(p) == 0: raise SystemExit("Missing NTSYNC file: " + rel)
           ns = open(os.path.join(root, "drivers/misc/ntsync.c")).read()
-          for token in ("#include <linux/lockdep.h>", "#define LOCK_STATE_NOT_HELD 0", "#define lockdep_assert(condition) WARN_ON_ONCE(!(condition))", "#define ntsync_assert_held(obj)", "lockdep_is_held("):
+          for token in ("#include <linux/lockdep.h>", "#define LOCK_STATE_NOT_HELD 0", "#define lockdep_is_held(lock) 1", "#define lockdep_assert(condition) WARN_ON_ONCE(!(condition))", "#define ntsync_assert_held(obj)", "lockdep_is_held("):
               if token not in ns: raise SystemExit("Missing functional Linux 5.4 NTSYNC compatibility: " + token)
           if "ntsync_assert_held(obj) do { } while (0)" in ns:
               raise SystemExit("NTSYNC held-object assertions were disabled")
