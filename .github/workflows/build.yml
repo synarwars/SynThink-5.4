@@ -713,7 +713,7 @@ jobs:
           np = os.path.join(root, "drivers/misc/ntsync.c")
           ns = open(np).read()
           import re
-          ns, n = re.subn(r"#define ntsync_assert_held\\(obj\\).*?(?=\\n\\n)", "#define ntsync_assert_held(obj) do { } while (0)", ns, count=1, flags=re.S)
+          ns, n = re.subn(r"#define ntsync_assert_held\(obj\).*?(?=\n\n)", "#define ntsync_assert_held(obj) do { } while (0)", ns, count=1, flags=re.S)
           if n != 1:
               raise SystemExit("NTSYNC held assertion not found; refusing blind compatibility patch")
           include_anchor = "#include <linux/spinlock.h>"
