@@ -85,7 +85,13 @@ jobs:
           for name in working legacy; do
             DIR="$RUNNER_TEMP/audit/$name"
             file "$DIR/kernel" "$DIR/ramdisk.cpio.compressed" | tee "$DIR/component-types.txt"
-            gzip -dc "$DIR/kernel" > "$DIR/kernel.raw"
+            if gzip -dc "$DIR/kernel" > "$DIR/kernel.raw"; then
+              :
+            else
+              GZIP_STATUS=$?
+              if [ "$GZIP_STATUS" -ne 2 ]; then exit "$GZIP_STATUS"; fi
+            fi
+            test -s "$DIR/kernel.raw"
             file "$DIR/kernel.raw" >> "$DIR/component-types.txt"
             strings "$DIR/kernel.raw" | grep -m 30 -E 'Linux version|clang version|GCC:|SMP PREEMPT|SynThink|Hydra-Kernel' > "$DIR/kernel-identity.txt" || true
             MAGIC=$(od -An -tx1 -N6 "$DIR/ramdisk.cpio.compressed" | tr -d ' \n')
