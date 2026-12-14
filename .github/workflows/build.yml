@@ -757,7 +757,7 @@ jobs:
           #define LZ4HC_MEM_COMPRESS LZ4_STREAMHCSIZE
           '''
           idx=s.rfind('#endif')
-          assert idx>0; s=s[:idx]+compat+'\\n'+s[idx:]
+          assert idx>0; s=s[:idx]+compat+chr(10)+s[idx:]
           open(p,'w').write(s)
           import shutil; shutil.copyfile(p, os.path.join(root,'include/linux/lz4.h'))
           open(os.path.join(d,'lz4_kern.h'),'w').write('''/* SPDX-License-Identifier: GPL-2.0 */
