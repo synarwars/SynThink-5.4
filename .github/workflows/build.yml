@@ -329,11 +329,11 @@ jobs:
               # Remove every existing status property before writing exactly one.
               node = re.sub(r'(?m)^\s*status\s*=\s*"[^"]+";\s*\n?', "", node)
               state = "okay" if enabled else "disabled"
-              compatible_line = re.search(r'(?m)^\\s*compatible\\s*=\\s*"[^"]+";[^\\n]*\\n', node)
+              compatible_line = re.search(r'(?m)^\s*compatible\s*=\s*"[^"]+";[^\n]*\n', node)
               if not compatible_line:
                   raise SystemExit("Compatible property line missing in " + node_name)
               insert_at = compatible_line.end()
-              node = node[:insert_at] + '\\t\\tstatus = "' + state + '";\\n' + node[insert_at:]
+              node = node[:insert_at] + '\t\tstatus = "' + state + '";\n' + node[insert_at:]
               statuses = re.findall(r'(?m)^\s*status\s*=\s*"([^"]+)";', node)
               if statuses != [state]:
                   raise SystemExit("DTS status verification failed for " + node_name + ": " + repr(statuses))
