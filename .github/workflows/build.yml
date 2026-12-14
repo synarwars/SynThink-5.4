@@ -740,7 +740,10 @@ jobs:
           for rel in ("drivers/misc/ntsync.c", "include/uapi/linux/ntsync.h"):
               p = os.path.join(root, rel)
               if not os.path.isfile(p) or os.path.getsize(p) == 0: raise SystemExit("Missing NTSYNC file: " + rel)
-          print("NTSYNC driver/UAPI and Kconfig/Makefile integration verified.")
+          ns = open(os.path.join(root, "drivers/misc/ntsync.c")).read()
+          for token in ("#include <linux/lockdep.h>", "#define LOCK_STATE_NOT_HELD 0", "#define lockdep_assert(condition)"):
+              if token not in ns: raise SystemExit("Missing Linux 5.4 lockdep compatibility: " + token)
+          print("NTSYNC driver/UAPI, Linux 5.4 lockdep compatibility and Kconfig/Makefile integration verified.")
           PY
           sha256sum "$ROOT/drivers/misc/ntsync.c" "$ROOT/include/uapi/linux/ntsync.h" | tee "$RUNNER_TEMP/ntsync-source-sha256.txt"
       - name: Upgrade in-kernel LZ4 to upstream 1.11.1 with safety fixes
