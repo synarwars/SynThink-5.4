@@ -157,7 +157,7 @@ jobs:
             [ -n "$commit" ] || continue
             echo "APPLY SIMPLE LMK: $commit $subject" | tee -a "$REPORT"
             git -C "$RUNNER_TEMP/simple_lmk" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/simple-lmk.patch"
-            if ! git am --keep-cr "$RUNNER_TEMP/simple-lmk.patch" >> "$REPORT" 2>&1; then
+            if ! git am -3 --keep-cr "$RUNNER_TEMP/simple-lmk.patch" >> "$REPORT" 2>&1; then
               echo "PATCH FAILURE: Simple LMK commit $commit ($subject)" | tee -a "$REPORT"
               echo "=== Exact git-am diagnostics ===" | tee -a "$REPORT"
               cat "$REPORT"
@@ -177,7 +177,7 @@ jobs:
             [ -n "$commit" ] || continue
             echo "APPLY MGLRU: $commit $subject" | tee -a "$REPORT"
             git -C "$RUNNER_TEMP/android-common" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/mglru.patch"
-            if ! git am --keep-cr "$RUNNER_TEMP/mglru.patch" >> "$REPORT" 2>&1; then
+            if ! git am -3 --keep-cr "$RUNNER_TEMP/mglru.patch" >> "$REPORT" 2>&1; then
               echo "PATCH FAILURE: MGLRU commit $commit ($subject)" | tee -a "$REPORT"
               echo "=== Exact git-am diagnostics ===" | tee -a "$REPORT"
               cat "$REPORT"
