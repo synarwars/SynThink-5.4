@@ -463,7 +463,8 @@ jobs:
         id: configure
         run: |
           set -euxo pipefail
-          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          cd "$ROOT"
           export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
           mkdir -p out
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" vendor/hydra_defconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
