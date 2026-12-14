@@ -779,14 +779,14 @@ jobs:
           first_start = s.index(first_decl)
           first_end = s.index("} while(1);", first_start)
           first_scope = s[first_start:first_end]
-          if first_scope.count("current") != 9:
+          if first_scope.count("current") != 10:
               raise SystemExit("Unexpected current identifier count in LZ4 first scope")
           first_scope = first_scope.replace("current", "curIndex")
           s = s[:first_start] + first_scope + s[first_end:]
           second_start = s.index(second_decl)
           second_end = s.index("/* Prepare next loop */", second_start)
           second_scope = s[second_start:second_end]
-          if second_scope.count("current") != 8:
+          if second_scope.count("current") != 9:
               raise SystemExit("Unexpected current identifier count in LZ4 second scope")
           second_scope = second_scope.replace("current", "curIndex")
           s = s[:second_start] + second_scope + s[second_end:]
