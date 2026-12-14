@@ -1,37 +1,34 @@
-# SynThink 5.4.302 — isolated memory experiments
+# SynThink 5.4.302 — experiment lane
 
-This branch is the single experiment lane for memory-management work.
+This is the single ongoing experiment lane for memory-management work and future 5.4 experiments.
 
-## Isolation guarantee
+## Branch layout
 
-- Main build remains on `fix/hydra-stock-display-baseline` and is not changed by this branch.
-- This branch is based on the known baseline commit `3c1a2b9cf56900004876ededd4ec51be9b1a73c7`.
-- The experiment workflow runs only on `experiment/memory-lmk-mglru` (or manually).
-- The workflow downloads the pinned `source-5.4.302` release for read-only inspection.
-- It does not edit source files, defconfig, ZRAM, or publish a flashable kernel.
+- Main Build: `fix/hydra-stock-display-baseline` — preserve unchanged.
+- Experiment Build: `experiment/5.4` — all experiments and iterative fixes live here.
+- The previous working name was `experiment/memory-lmk-mglru`; this branch starts at the same experiment commit.
 
-## Current integration gates
+## Working method
 
-### Simple LMK
+Do not stop at a static compatibility audit. Attempt the requested upstream implementation on this experiment branch, run GitHub Actions, inspect actual compiler/config/linker/package failures, then adapt the implementation and rerun Actions. Record each failure and its fix in the workflow log/report. Repeat until the kernel build and package are produced.
 
-The upstream `linux-5.4` Kconfig currently declares dependencies on:
-`!ANDROID_LOW_MEMORY_KILLER && !MEMCG && !PSI`.
+For Simple LMK, test the upstream linux-5.4 implementation against SynThink's existing Android configuration. If Kconfig dependencies conflict, investigate and adapt the implementation and integration points, then compile-test; do not silently declare it impossible based only on the Kconfig line. Do not remove existing Android memory-management features as a shortcut.
 
-The SynThink Android baseline uses MEMCG. Disabling MEMCG/PSI simply to satisfy this Kconfig is not acceptable: Android userspace memory management and cgroup behavior must remain intact. A compatible implementation or a different kernel-side LMK approach must be validated before enabling it.
+For MGLRU, identify the real 5.4 implementation/patch series (including Android Common 5.4 references where available), apply the dependency-complete changes to the exact SynThink 5.4.302 source, and let compile/config failures guide the next compatibility fixes. Do not substitute a Kconfig-only change for the implementation.
 
-### MGLRU
+## Configuration to preserve
 
-MGLRU is a cross-file MM implementation, not a standalone Kconfig switch. The complete patch/dependency series must be adapted to the exact SynThink 5.4.302 source, including arm64 page-table support and memcg integration where required. Only after a clean build and runtime ABI checks may `CONFIG_LRU_GEN=y` and `CONFIG_LRU_GEN_ENABLED=y` be enabled in the experiment defconfig.
+- Keep the existing ZRAM and swap setup.
+- Keep the existing MEMCG and MEMCG_SWAP configuration unless an explicit tested implementation requires a change and its Android runtime impact is documented.
+- Keep the existing baseline defconfig as the starting point; experimental changes are isolated to this branch.
 
-### ZRAM
+## Build and device validation
 
-Keep the existing SynThink ZRAM and swap configuration unchanged in both lanes. Do not remove ZRAM, MEMCG, or MEMCG_SWAP as a shortcut for either experiment.
+1. Build from the exact SynThink 5.4.302 source archive.
+2. Run defconfig/olddefconfig and record the final resolved configuration.
+3. Compile and package the experiment kernel.
+4. Upload the flashable test artifact from Actions.
+5. Verify boot, Android startup, memory pressure behavior, ZRAM/swap behavior, and MGLRU/LMK runtime activation on the POCO F1.
+6. CI success is a build result, not proof of device success.
 
-## Acceptance criteria
-
-1. Main branch commit and build workflow remain unchanged.
-2. Experiment source diff contains only reviewed memory-management changes.
-3. Existing ZRAM configuration is unchanged.
-4. `olddefconfig` confirms requested options and dependencies.
-5. Kernel compiles successfully from the exact source archive.
-6. Boot and runtime validation confirms the feature is active; CI success alone is not acceptance.
+No experiment may be merged into Main Build without separate validation and user approval.
