@@ -43,54 +43,6 @@ jobs:
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
 
-      - name: Audit Beryllium stock panel and touchscreen source baseline
-        run: |
-          set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          AUDIT="$RUNNER_TEMP/panel-touch-gpu-audit.txt"
-          python3 - "$ROOT" "$AUDIT" <<'PY'
-          import os, re, sys
-          root, out = sys.argv[1:]
-          def read(rel):
-              p = os.path.join(root, rel)
-              return open(p, errors="replace").read() if os.path.isfile(p) else ""
-          p0 = read("arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
-          common = read("arch/arm64/boot/dts/xiaomi/common/xiaomi-common-sde-display.dtsi")
-          panel = read("arch/arm64/boot/dts/xiaomi/beryllium/display/dsi-panel-tianma-fhd-nt36672a-video.dtsi")
-          nvt = read("drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
-          nvt_k = read("drivers/input/touchscreen/nt36xxx_los/Kconfig")
-          fts_k = read("drivers/input/touchscreen/focaltech_touch_mi/Kconfig")
-          adreno = read("drivers/gpu/msm/adreno.c")
-          gpu_dts = read("arch/arm64/boot/dts/qcom/sdm845-gpu.dtsi")
-          lines = ["SYNTHINK BERYLLIUM PANEL / TOUCH / GPU SOURCE AUDIT", ""]
-          lines.append("=== Stock DSI panel selection ===")
-          lines.append("Tianma NT36672A panel DTS exists: " + str(bool(panel)))
-          lines.append("P0 default panel references Tianma NT36672A: " + str("qcom,dsi-default-panel = <&dsi_tianma_fhd_nt36672a_video>" in p0))
-          lines.append("P0 panel node uses NT36672A supply and reset GPIO: " + str("&dsi_tianma_fhd_nt36672a_video" in p0 and "dsi_nt36672a_panel_pwr_supply" in p0 and "qcom,platform-reset-gpio = <&tlmm 6 0>" in p0))
-          for key in ["qcom,mdss-dsi-panel-width", "qcom,mdss-dsi-panel-height", "qcom,mdss-dsi-panel-framerate", "qcom,mdss-dsi-on-command", "qcom,mdss-dsi-off-command"]:
-              lines.append(f"{key}: {'present' if key in panel else 'MISSING'}")
-          lines.append("Common SDE display includes the Tianma NT36672A panel: " + str("dsi-panel-tianma-fhd-nt36672a-video.dtsi" in common))
-          lines.append("")
-          lines.append("=== NVT / FTS touch drivers ===")
-          lines.append("NVT LOS driver Kconfig enabled by source option: " + str("config TOUCHSCREEN_NT36XXX_MI845" in nvt_k))
-          lines.append("NVT OF table currently matches novatek,NVT-ts: " + str('.compatible = "novatek,NVT-ts",' in nvt))
-          lines.append("NVT OF table currently matches novatek,NVT-ts_mi845: " + str('.compatible = "novatek,NVT-ts_mi845",' in nvt))
-          lines.append("NVT uses Android firmware request path: " + str("request_firmware" in read("drivers/input/touchscreen/nt36xxx_los/nt36xxx_fw_update.c")))
-          fw_names = sorted(set(re.findall(r'"([^"]+\.fw)"', nvt)))
-          lines.append("NVT firmware names referenced in driver: " + (", ".join(fw_names) or "none found in driver text"))
-          lines.append("FTS MI driver Kconfig exists: " + str("config TOUCHSCREEN_FTS_MI" in fts_k))
-          lines.append("Touch controller selection is performed at build time; only the selected NVT or FTS node may remain enabled because both share IRQ/reset GPIOs.")
-          lines.append("")
-          lines.append("=== GPU interconnect naming ===")
-          lines.append('Adreno requests ICC path "l3_path": ' + str('of_icc_get(&device->pdev->dev, "l3_path")' in adreno))
-          lines.append('SDM845 GPU DTS declares "gpu_icc_path": ' + str('"gpu_icc_path"' in gpu_dts))
-          lines.append('SDM845 GPU DTS declares "l3_path": ' + str('"l3_path"' in gpu_dts))
-          lines.append("A mismatch is recorded for provider/DTS review; no speculative interconnect node is inserted by this audit.")
-          open(out, "w").write("\n".join(lines) + "\n")
-          print(open(out).read())
-          PY
-          test -s "$AUDIT"
-
       - name: Capture exact Beryllium display, GPU and restart source for targeted fixes
         run: |
           set -euxo pipefail
@@ -775,6 +727,67 @@ jobs:
           print("NTSYNC driver/UAPI and Kconfig/Makefile integration verified.")
           PY
           sha256sum "$ROOT/drivers/misc/ntsync.c" "$ROOT/include/uapi/linux/ntsync.h" | tee "$RUNNER_TEMP/ntsync-source-sha256.txt"
+      - name: Upgrade in-kernel LZ4 to upstream 1.11.1 with safety fixes
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          REF="6f4ce6b867f682e65cf9b6a51abe903ea9215bdf"
+          curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.c" -o "$ROOT/lib/lz4/lz4.c"
+          curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.h" -o "$ROOT/lib/lz4/lz4.h"
+          python3 - "$ROOT" <<'PY'
+          import os, sys
+          root=sys.argv[1]; d=os.path.join(root,'lib/lz4')
+          p=os.path.join(d,'lz4.c'); s=open(p).read()
+          assert s.count('#include "lz4.h"')==1 and s.count('#include <limits.h>')==1
+          s=s.replace('#include "lz4.h"','#include "lz4_kern.h"\n#include "lz4.h"',1).replace('#include <limits.h>','#include <linux/limits.h>',1)
+          open(p,'w').write(s)
+          p=os.path.join(d,'lz4.h'); s=open(p).read()
+          old='#include <stddef.h>   /* size_t */\n#if defined(__cplusplus) || (defined (__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L) /* C99 */)\n#  include <stdint.h>   /* private definitions */\n#endif'
+          new='#ifdef __KERNEL__\n#  include <linux/types.h>\n#else\n#  include <stddef.h>\n#  if defined(__cplusplus) || (defined (__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L))\n#    include <stdint.h>\n#  endif\n#endif'
+          assert s.count(old)==1; open(p,'w').write(s.replace(old,new,1))
+          open(os.path.join(d,'lz4_kern.h'),'w').write('''/* SPDX-License-Identifier: GPL-2.0 */
+          #include <linux/slab.h>
+          #include <linux/string.h>
+          #include <linux/types.h>
+          #define LZ4_memset(p,v,n) memset((p),(v),(n))
+          #define LZ4_memcpy(d,s,n) memcpy((d),(s),(n))
+          #define LZ4_memmove(d,s,n) memmove((d),(s),(n))
+          ''')
+          open(os.path.join(d,'lz4_kern.c'),'w').write('''// SPDX-License-Identifier: GPL-2.0
+          #include <linux/lz4.h>
+          #include <linux/module.h>
+          #include <linux/slab.h>
+          void *LZ4_malloc(size_t n) { return kmalloc(n, GFP_KERNEL); }
+          void *LZ4_calloc(size_t n, size_t s) { return kcalloc(n, s, GFP_KERNEL); }
+          void LZ4_free(void *p) { kfree(p); }
+          EXPORT_SYMBOL(LZ4_compress_fast);
+          EXPORT_SYMBOL(LZ4_compress_default);
+          EXPORT_SYMBOL(LZ4_compress_destSize);
+          EXPORT_SYMBOL(LZ4_loadDict);
+          EXPORT_SYMBOL(LZ4_saveDict);
+          EXPORT_SYMBOL(LZ4_compress_fast_continue);
+          EXPORT_SYMBOL(LZ4_decompress_safe);
+          EXPORT_SYMBOL(LZ4_decompress_safe_partial);
+          EXPORT_SYMBOL(LZ4_decompress_fast);
+          EXPORT_SYMBOL(LZ4_setStreamDecode);
+          EXPORT_SYMBOL(LZ4_decompress_safe_continue);
+          EXPORT_SYMBOL(LZ4_decompress_fast_continue);
+          EXPORT_SYMBOL(LZ4_decompress_safe_usingDict);
+          EXPORT_SYMBOL(LZ4_decompress_fast_usingDict);
+          ''')
+          open(os.path.join(d,'Makefile'),'w').write('''# SPDX-License-Identifier: GPL-2.0-only
+          ccflags-y += -O3 -DLZ4_FREESTANDING=1 -DLZ4_USER_MEMORY_FUNCTIONS=1 -DLZ4_FAST_DEC_LOOP=1
+          obj-y += lz4.o lz4_kern.o
+          obj-$(CONFIG_LZ4HC_COMPRESS) += lz4hc_compress.o
+          ''')
+          print('Installed upstream LZ4 1.11.1 plus in-place and kernel-compatibility fixes.')
+          PY
+          grep -q '^#define LZ4_VERSION_MINOR   11' "$ROOT/lib/lz4/lz4.h"
+          grep -q '^#define LZ4_VERSION_RELEASE  1' "$ROOT/lib/lz4/lz4.h"
+          grep -q 'LZ4_DECOMPRESS_INPLACE_MARGIN(compressedSize).*+ 65' "$ROOT/lib/lz4/lz4.h"
+          grep -q 'curIndex' "$ROOT/lib/lz4/lz4.c"
+          ! grep -q 'U32 const current' "$ROOT/lib/lz4/lz4.c"
+          sha256sum "$ROOT/lib/lz4/lz4.c" "$ROOT/lib/lz4/lz4.h" "$ROOT/lib/lz4/lz4_kern.c" | tee "$RUNNER_TEMP/lz4-source-sha256.txt"
       - name: Integrate BakaSU with Linux 5.4 manual hooks
         run: |
           set -euxo pipefail
