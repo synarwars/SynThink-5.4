@@ -13,7 +13,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Install tools
         run: sudo apt-get update && sudo apt-get install -y git unzip python3
@@ -30,34 +30,51 @@ jobs:
           echo "ROOT=$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp" >> "$GITHUB_ENV"
           test -f "$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp/Makefile"
 
-      - name: Resolve Android Common 5.4 refs and inspect full MGLRU dependency surface
+      - name: Audit both Android Common 5.4 references
         run: |
           set -euo pipefail
+          REPORT="$RUNNER_TEMP/mglru-audit.txt"
           {
             echo "=== SynThink source identity ==="
             head -n 5 "$ROOT/Makefile"
-            echo "=== Baseline memory-management configuration ==="
+            echo "=== Baseline memory configuration ==="
             grep -nE 'CONFIG_(MEMCG|MEMCG_SWAP|ZSMALLOC|ZRAM|COMPACTION|MIGRATION|NUMA|TRANSPARENT_HUGEPAGE|LRU_GEN|LRU_GEN_ENABLED)=' "$ROOT/arch/arm64/configs/vendor/hydra_defconfig" || true
-            echo "=== Android Common candidate refs ==="
+            echo "=== Available Android Common refs ==="
             git ls-remote --heads https://android.googlesource.com/kernel/common 'refs/heads/android12-5.4' 'refs/heads/android12-5.4-lts'
-            echo "=== Fetch Android Common android12-5.4 reference ==="
-            git clone --depth 1 --single-branch --branch android12-5.4 https://android.googlesource.com/kernel/common "$RUNNER_TEMP/common-5.4"
-            echo "=== MGLRU Kconfig and implementation anchors ==="
-            grep -RniE 'config LRU_GEN|LRU_GEN_ENABLED|lru_gen_enabled|lru_gen_add|lru_gen_del|lru_gen_init|lru_gen' "$RUNNER_TEMP/common-5.4/mm/Kconfig" "$RUNNER_TEMP/common-5.4/mm/Makefile" "$RUNNER_TEMP/common-5.4/mm" --include='*.c' --include='*.h' | head -n 1200 || true
-            echo "=== Files added/changed in MGLRU-bearing reference versus SynThink ==="
-            for f in mm/Kconfig mm/Makefile mm/vmscan.c mm/swap.c mm/swap_state.c mm/memcontrol.c mm/rmap.c mm/migrate.c mm/huge_memory.c include/linux/mm_inline.h include/linux/mm_types.h include/linux/swap.h include/linux/memcontrol.h; do
-              if [ -f "$RUNNER_TEMP/common-5.4/$f" ] && [ -f "$ROOT/$f" ]; then
-                printf '%s ' "$f"
-                diff -q "$ROOT/$f" "$RUNNER_TEMP/common-5.4/$f" >/dev/null && echo identical || echo differs
+          } | tee "$REPORT"
+
+          for branch in android12-5.4 android12-5.4-lts; do
+            dir="$RUNNER_TEMP/common-$branch"
+            {
+              echo
+              echo "=== Inspect $branch ==="
+              git clone --depth 1 --single-branch --branch "$branch" https://android.googlesource.com/kernel/common "$dir"
+              echo "HEAD: $(git -C "$dir" rev-parse HEAD)"
+              echo "--- MGLRU symbols ---"
+              if grep -RniE 'config LRU_GEN|LRU_GEN_ENABLED|lru_gen_enabled|lru_gen_add|lru_gen_del|lru_gen_init|lru_gen' "$dir/mm" "$dir/include/linux" --include='*.c' --include='*.h' --include='Kconfig' | head -n 300; then
+                :
               else
-                echo "MISSING: $f"
+                echo "NO MGLRU SYMBOLS FOUND"
               fi
-            done
-            echo "=== Reference MGLRU configuration options ==="
-            grep -n -A35 -B5 'config LRU_GEN' "$RUNNER_TEMP/common-5.4/mm/Kconfig" || true
-            echo "=== Do not cherry-pick whole files ==="
-            echo "This report is an audit only. Confirm MGLRU symbols actually exist in this Android Common 5.4 ref. A safe backport requires commit-by-commit dependency resolution and build validation against the exact SynThink base."
-          } | tee "$RUNNER_TEMP/mglru-audit.txt"
+              echo "--- Kconfig option ---"
+              grep -n -A35 -B5 'config LRU_GEN' "$dir/mm/Kconfig" || echo "NO LRU_GEN KCONFIG"
+              echo "--- MM dependency file comparison against exact SynThink source ---"
+              for f in mm/Kconfig mm/Makefile mm/vmscan.c mm/swap.c mm/swap_state.c mm/memcontrol.c mm/rmap.c mm/migrate.c mm/huge_memory.c include/linux/mm_inline.h include/linux/mm_types.h include/linux/swap.h include/linux/memcontrol.h; do
+                if [ -f "$dir/$f" ] && [ -f "$ROOT/$f" ]; then
+                  printf '%s ' "$f"
+                  diff -q "$ROOT/$f" "$dir/$f" >/dev/null && echo identical || echo differs
+                else
+                  echo "MISSING: $f"
+                fi
+              done
+            } 2>&1 | tee -a "$REPORT"
+          done
+
+          {
+            echo
+            echo "=== Decision gate ==="
+            echo "Audit only: no MGLRU code has been integrated. A valid backport requires a real MGLRU implementation, complete commit/dependency closure, config validation, and a successful exact-source build. Never copy whole MM files from another kernel tree."
+          } | tee -a "$REPORT"
 
       - name: Upload audit report
         uses: actions/upload-artifact@v4
