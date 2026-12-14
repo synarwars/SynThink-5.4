@@ -947,10 +947,7 @@ jobs:
           ! grep -q 'U32 const current' "$ROOT/lib/lz4/lz4.c"
           grep -q 'U32 const current' <(curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.c")
           sha256sum "$ROOT/lib/lz4/lz4.c" "$ROOT/lib/lz4/lz4.h" "$ROOT/lib/lz4/lz4_kern.c" | tee "$RUNNER_TEMP/lz4-source-sha256.txt"
-      - name: Apply compression optimization flags to LZ4 and ZSTD
-        run: |
-          set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          # Apply -O3 to both in-kernel compression translation units.
           python3 - "$ROOT" <<'PY'
           import os, sys
           root = sys.argv[1]
@@ -960,7 +957,7 @@ jobs:
                   raise SystemExit("Required compression Makefile is missing: " + rel)
               data = open(path).read()
               if "ccflags-y += -O3" not in data:
-                  data = "ccflags-y += -O3\n" + data
+                  data = "ccflags-y += -O3\\n" + data
               if data.count("ccflags-y += -O3") != 1:
                   raise SystemExit("Expected exactly one -O3 flag in " + rel)
               open(path, "w").write(data)
