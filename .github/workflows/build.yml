@@ -46,6 +46,21 @@ jobs:
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
 
+      - name: Apply pinned BORE 5.1.0 scheduler patch for Linux 5.4
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          cd "$ROOT"
+          PATCH="$RUNNER_TEMP/bore-linux-5.4.patch"
+          curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/firelzrd/bore-scheduler/575c13bd2d8a0d96a2d445a87d5a71d20890b631/patches/legacy/linux-5.4-bore/0001-linux5.4.y-bore5.1.0.patch" -o "$PATCH"
+          test "$(git hash-object "$PATCH")" = "74c7dbd3a8bf4d98abfb0c6b826fcf33b04081c8"
+          patch --dry-run --fuzz=0 -p1 < "$PATCH"
+          patch --fuzz=0 -p1 < "$PATCH"
+          grep -q '^config SCHED_BORE$' init/Kconfig
+          grep -q 'CONFIG_SCHED_BORE' kernel/sched/fair.c
+          grep -q 'sched_bore' kernel/sysctl.c
+          echo "BORE 5.1.0 Linux 5.4 patch applied and source hooks verified." | tee "$RUNNER_TEMP/bore-patch-audit.txt"
+
       - name: Capture exact Beryllium display, GPU and restart source for targeted fixes
         run: |
           set -euxo pipefail
@@ -488,19 +503,16 @@ jobs:
               f.write("Hydra/hybrid scheduler candidates: " + ", ".join(hydra) + "\n")
           print(open(os.path.join(tmp, "performance-symbol-audit.txt")).read())
           PY
-          for sym in SCHED_WALT SCHED_BORE PSI SCHED_HRTICK MSM_PERFORMANCE CPU_FREQ_DEFAULT_GOV_PERFORMANCE IOSCHED_CFQ; do
+          for sym in SCHED_WALT SCHED_BORE PSI SCHED_HRTICK MSM_PERFORMANCE CPU_FREQ_DEFAULT_GOV_PERFORMANCE; do
             if grep -RqsE "^[[:space:]]*config[[:space:]]+$sym([[:space:]]|$)" --include='Kconfig*' .; then
               scripts/config --file out/.config --enable "$sym"
             fi
           done
-          if grep -RqsE '^[[:space:]]*config[[:space:]]+DEFAULT_IOSCHED([[:space:]]|$)' --include='Kconfig*' .; then
-            scripts/config --file out/.config --set-str DEFAULT_IOSCHED cfq
-          fi
           scripts/config --file out/.config --enable KSU --enable KSU_MANUAL_HOOK --disable KSU_TRACEPOINT_HOOK --enable KSU_MULTI_MANAGER_SUPPORT --enable KSU_MANUAL_HOOK_AUTO_SETUID_HOOK --enable KSU_MANUAL_HOOK_AUTO_INITRC_HOOK --enable KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
           # CPU default governor is a Kconfig choice: explicitly select PERFORMANCE, not just enable its symbol.
           scripts/config --file out/.config --disable CPU_FREQ_DEFAULT_GOV_SCHEDUTIL --enable CPU_FREQ_DEFAULT_GOV_PERFORMANCE
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" olddefconfig 2>&1 | tee -a "$RUNNER_TEMP/configure.log"
-          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_SCHED_WALT|CONFIG_SCHED_BORE|CONFIG_PSI|CONFIG_SCHED_HRTICK|CONFIG_MSM_PERFORMANCE|CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE|CONFIG_IOSCHED_CFQ|CONFIG_DEFAULT_IOSCHED)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
+          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_SCHED_WALT|CONFIG_SCHED_BORE|CONFIG_PSI|CONFIG_SCHED_HRTICK|CONFIG_MSM_PERFORMANCE|CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE|CONFIG_IOSCHED_BFQ|CONFIG_MQ_IOSCHED_DEADLINE|CONFIG_MQ_IOSCHED_KYBER)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
           grep -q '^CONFIG_ARCH_SDM845=y$' out/.config
           grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
           grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
@@ -508,7 +520,10 @@ jobs:
           grep -q '^CONFIG_DRM_MIPI_DSI=y$' out/.config
           grep -q '^CONFIG_DRM_PANEL=y$' out/.config
           grep -q '^CONFIG_POWER_RESET_MSM=y$' out/.config
-          grep -q '^CONFIG_WATCHDOG=y
+          grep -q '^CONFIG_WATCHDOG=y$' out/.config
+          grep -q '^CONFIG_SCHED_BORE=y$' out/.config
+          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y$' out/.config
+          grep -q '^CONFIG_IOSCHED_BFQ=y$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
           grep -q '^# CONFIG_KSU_TRACEPOINT_HOOK is not set$' out/.config
