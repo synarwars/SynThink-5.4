@@ -35,24 +35,12 @@ No experiment may be merged into Main Build without separate validation and user
 
 
 
+
 ## Update ledger — 2026-12-14 (Main-derived experiment correction)
 
-### Approach and source lineage
-- Confirmed authoritative Main Build branch: `main`, commit `1ec5bf20400f6be80e439cad91631c0230624668`.
-- Confirmed `experiment/5.4` already descends from Main Build (zero commits behind `main`); do not reset it to the older `fix/hydra-stock-display-baseline` branch.
-- Replaced the experiment-only archive recipe with a copy of Main Build's build path: same source archive, BakaSU manual hooks, verified boot references, recovered known-working kernel config, pinned Neutron Clang, full Beryllium DTB build, and AnyKernel3 packaging.
-- Added Simple LMK and Android Common MGLRU integration only to the experiment workflow. Config assertions preserve MEMCG, MEMCG_SWAP, PSI, and ZRAM.
-- Main branch workflow and source remain unchanged; all experimental changes remain on `experiment/5.4`.
-
-### Audit of previous failure
-- Run `49417092735` failed at the first Simple LMK patch because broad commit matching included unrelated Android lowmemorykiller staging commits. It never reached MGLRU, configuration, compilation, or packaging.
-- Commit discovery is narrowed to upstream `simple_lmk:` feature commits. Any remaining patch conflicts will be handled from the actual Action log.
-- No flashable ZIP is claimed until the corrected workflow completes and its artifact is verified.
-
-### Validation gates
-1. Source and integration patches apply cleanly.
-2. Main Build preparation and BakaSU/manual-hook integration are retained.
-3. Config confirms Simple LMK/MGLRU enabled and MEMCG, MEMCG_SWAP, PSI, ZRAM preserved; legacy Android lowmemorykiller is disabled for mutual exclusion.
-4. ARM64 Image.gz-dtb and all five Beryllium DTBs compile.
-5. AnyKernel3 ZIP passes validation and is uploaded.
-6. POCO F1 boot/runtime tests remain separate from CI success.
+- Main Build branch: `main`, commit `1ec5bf20400f6be80e439cad91631c0230624668`.
+- `experiment/5.4` already descends from Main Build and is zero commits behind; do not reset it to the older `fix/hydra-stock-display-baseline` branch.
+- Experiment workflow now follows Main Build source preparation, BakaSU manual hooks, verified boot references, recovered working config, pinned Neutron Clang, full Beryllium DTB build, and AnyKernel3 packaging.
+- Simple LMK and Android Common MGLRU are integrated only in this experiment. Config assertions preserve MEMCG, MEMCG_SWAP, PSI, and ZRAM.
+- Run `49417092735` failed because broad commit matching included unrelated lowmemorykiller staging commits; it never reached MGLRU/config/build. Commit discovery is narrowed to `simple_lmk:` feature commits.
+- No ZIP is claimed until the corrected Action completes and its artifact is verified. Device boot/runtime validation remains separate from CI success.
