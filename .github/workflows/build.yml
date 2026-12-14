@@ -81,6 +81,66 @@ jobs:
           tar -czf "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" -C "$AUDIT" .
           sha256sum "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" | tee "$AUDIT/SHA256.txt"
 
+      - name: Inspect uploaded working boot image and device logs before kernel changes
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/boot-working.img" -o "$RUNNER_TEMP/boot-working.img"
+          echo "b706c230efba7702c24122888465b1300c7c9f4daa6c8ca6842e3862c49ec2a9  $RUNNER_TEMP/boot-working.img" | sha256sum -c -
+          curl --fail --location --retry 5 --retry-all-errors "https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/log.zip" -o "$RUNNER_TEMP/device-log.zip"
+          echo "cf9f67518d6abe764eef790068a02d34f5be00608ce7ef208291f524cc701d39  $RUNNER_TEMP/device-log.zip" | sha256sum -c -
+          curl --fail --location --retry 5 --retry-all-errors "https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/KernelSU_bugreport_2026-12-04_04_13.tar.gz" -o "$RUNNER_TEMP/device-bugreport.tar.gz"
+          echo "0b8a49222a58879c17008450ca59f287a7943c7cd58264d0f2ed5e4830e81f24  $RUNNER_TEMP/device-bugreport.tar.gz" | sha256sum -c -
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import os, re, sys, zipfile, tarfile, hashlib, struct
+          root=sys.argv[1]
+          out=os.path.join(root,"device-baseline-audit.txt")
+          keys=re.compile(r"bootanimation|backlight|brightness|panel|dsi|mdss|sde|display|touch|nt36|novatek|fts|gesture|double.?tap|dt2w|reboot|watchdog|hard.?reset|usb|mtp|qr.?code|face.?unlock|fatal exception|system_server|vintf",re.I)
+          secret=re.compile(r"(?i)\b(serial(?:no)?|imei|meid|android[_ -]?id)\b\s*[:=]\s*[^\s,;]+")
+          mac=re.compile(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")
+          lines=["DEVICE BASELINE AUDIT (filtered; raw user logs are not included)"]
+          img=os.path.join(root,"boot-working.img")
+          with open(img,"rb") as f: h=f.read(64)
+          lines.append("boot-working.img sha256="+hashlib.sha256(open(img,"rb").read()).hexdigest())
+          if h[:8]==b"ANDROID!":
+              k,rd,second,tags,page,ver=struct.unpack_from("<6I",h,8)
+              lines.append(f"Android boot header v{ver}; kernel_size={k}; ramdisk_size={rd}; second_size={second}; page_size={page}")
+          else:
+              lines.append("Android boot magic not found in first 8 bytes; image format requires separate inspection.")
+          def scan(name,data):
+              if len(data)>80*1024*1024: return
+              try: s=data.decode("utf-8","replace")
+              except Exception: return
+              src=s.splitlines()
+              hits=[i for i,x in enumerate(src) if keys.search(x)]
+              if not hits: return
+              lines.append(f"--- {name}: {len(hits)} matching lines; showing bounded context ---")
+              keep=set()
+              for i in hits[:180]:
+                  keep.update(range(max(0,i-1),min(len(src),i+2)))
+              prev=-2
+              for i in sorted(keep):
+                  if i>prev+1: lines.append("...")
+                  x=secret.sub(r"\1=<redacted>",src[i])
+                  x=mac.sub("<mac-redacted>",x)
+                  lines.append(f"{i+1}: {x[:450]}")
+                  prev=i
+          zpath=os.path.join(root,"device-log.zip")
+          with zipfile.ZipFile(zpath) as z:
+              for n in z.namelist():
+                  if n.endswith("/") or not re.search(r"\.(txt|log|xml|json|csv)$",n,re.I): continue
+                  try: scan("log.zip/"+n,z.read(n))
+                  except Exception as e: lines.append(f"Could not inspect {n}: {e}")
+          tpath=os.path.join(root,"device-bugreport.tar.gz")
+          with tarfile.open(tpath,"r:gz") as t:
+              for m in t.getmembers():
+                  if not m.isfile() or not re.search(r"\.(txt|log|xml|json|csv)$",m.name,re.I): continue
+                  if m.size>80*1024*1024: continue
+                  q=t.extractfile(m)
+                  if q: scan("bugreport/"+m.name,q.read())
+          if len(lines)==3: lines.append("No matching diagnostic text found in the supplied archives.")
+          open(out,"w").write("\n".join(lines)+"\n")
+          print("\n".join(lines[:500]))
+          PY
       - name: Correct Novatek touchscreen Device Tree binding and audit wake paths
         run: |
           set -euxo pipefail
