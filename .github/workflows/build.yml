@@ -1079,11 +1079,12 @@ jobs:
           # Clang/LLVM reported repeated Broken pipe failures when every job streamed
           # its output through tee into the Actions log collector.
           set +e
-          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs > "$RUNNER_TEMP/build.log" 2>&1
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j2 V=1 Image.gz-dtb dtbs > "$RUNNER_TEMP/build.log" 2>&1
           build_rc=$?
           set -e
           if [ "$build_rc" -ne 0 ]; then
             echo "Kernel/DTB build failed with exit code $build_rc; last 250 log lines follow." >&2
+            grep -n -B 12 -A 8 -m 12 "LLVM ERROR\|error: \|fatal error:" "$RUNNER_TEMP/build.log" >&2 || true
             tail -n 250 "$RUNNER_TEMP/build.log" >&2
             exit "$build_rc"
           fi
