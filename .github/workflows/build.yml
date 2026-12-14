@@ -228,6 +228,135 @@ jobs:
           print("NVT Device Tree binding and balanced IRQ-wake suspend/resume lifecycle verified by source assertions.")
           PY
 
+      - name: Resolve NVT touch ownership and make DT2W suspend/resume state coherent
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          python3 - "$ROOT" <<'PY'
+          import os, sys
+          root = sys.argv[1]
+          dts = os.path.join(root, "arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
+          driver = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
+          ds = open(dts).read()
+          # The uploaded device log proves this handset has the NVT controller.
+          # NVT successfully claims TLMM GPIO 31/32; FTS then fails its request
+          # for the same IRQ/reset lines with -EBUSY. Do not register both.
+          start = ds.find("\tfocaltech@38 {")
+          if start < 0:
+              raise SystemExit("Focaltech node anchor missing")
+          end = ds.find("\n\t};", start)
+          if end < 0:
+              raise SystemExit("Focaltech node terminator missing")
+          node = ds[start:end]
+          if node.count('status = "disabled";') == 0:
+              node = node.replace('\t\tcompatible = "focaltech,focal";',
+                                  '\t\tcompatible = "focaltech,focal";\n\t\tstatus = "disabled";', 1)
+          elif node.count('status = "disabled";') != 1:
+              raise SystemExit("Focaltech status declaration is ambiguous")
+          ds = ds[:start] + node + ds[end:]
+          if ds.count('compatible = "novatek,NVT-ts";') != 1:
+              raise SystemExit("Expected exactly one active NVT node in Beryllium P0 DTS")
+          if 'focaltech@38 {\n\t\tcompatible = "focaltech,focal";\n\t\tstatus = "disabled";' not in ds:
+              raise SystemExit("FTS disable assertion failed")
+          open(dts, "w").write(ds)
+
+          s = open(driver).read()
+          # The previous patch balanced enable_irq_wake/disable_irq_wake but
+          # entered NVT gesture mode unconditionally. Only retain the IRQ as a
+          # wake source when Android has enabled the NVT gesture switch.
+          old = """#if WAKEUP_GESTURE
+          \t//---write command to enter "wakeup gesture mode"---
+          \tbuf[0] = EVENT_MAP_HOST_CMD;
+          \tbuf[1] = 0x13;
+          \tCTP_I2C_WRITE(ts->client, I2C_FW_Address, buf, 2);
+
+          \tif (!nvt_irq_wake_enabled) {
+          \t\tret = enable_irq_wake(ts->client->irq);
+          \t\tif (!ret)
+          \t\t\tnvt_irq_wake_enabled = true;
+          \t\telse
+          \t\t\tNVT_ERR("Failed to enable touch IRQ wake: %d\\n", ret);
+          \t}
+
+          \tNVT_LOG("Enabled touch wakeup gesture\\n");
+
+          #else // WAKEUP_GESTURE"""
+          new = """#if WAKEUP_GESTURE
+          \tif (ts->gesture_enabled) {
+          \t\t/* Keep the NVT IRQ active as a system wake source for DT2W. */
+          \t\tbuf[0] = EVENT_MAP_HOST_CMD;
+          \t\tbuf[1] = 0x13;
+          \t\tCTP_I2C_WRITE(ts->client, I2C_FW_Address, buf, 2);
+          \t\tif (!nvt_irq_wake_enabled) {
+          \t\t\tret = enable_irq_wake(ts->client->irq);
+          \t\t\tif (!ret)
+          \t\t\t\tnvt_irq_wake_enabled = true;
+          \t\t\telse
+          \t\t\t\tNVT_ERR("Failed to enable touch IRQ wake: %d\\n", ret);
+          \t\t}
+          \t\tNVT_LOG("Enabled touch wakeup gesture\\n");
+          \t} else {
+          \t\t/* Gesture disabled: put the controller to sleep and mask IRQ. */
+          \t\tnvt_irq_enable(false);
+          \t\tbuf[0] = EVENT_MAP_HOST_CMD;
+          \t\tbuf[1] = 0x11;
+          \t\tCTP_I2C_WRITE(ts->client, I2C_FW_Address, buf, 2);
+          \t\tif (ts->ts_pinctrl) {
+          \t\t\tret = pinctrl_select_state(ts->ts_pinctrl, ts->pinctrl_state_suspend);
+          \t\t\tif (ret < 0)
+          \t\t\t\tNVT_ERR("Failed to select suspend pinstate %d\\n", ret);
+          \t\t}
+          \t}
+          #else // WAKEUP_GESTURE"""
+          if s.count(old) != 1:
+              raise SystemExit("NVT gesture suspend block anchor missing/ambiguous")
+          s = s.replace(old, new, 1)
+
+          # Restore active pin state and IRQ idempotently on every resume.
+          old = """#if !WAKEUP_GESTURE
+          \tnvt_irq_enable(true);
+
+          \tif (ts->ts_pinctrl) {"""
+          new = """\tnvt_irq_enable(true);
+
+          \tif (ts->ts_pinctrl) {"""
+          if s.count(old) != 1:
+              raise SystemExit("NVT resume IRQ/pinctrl anchor missing/ambiguous")
+          s = s.replace(old, new, 1)
+          old = """\t} else {
+          \t\tNVT_ERR("Failed to init pinctrl\\n");
+          \t}
+          #endif
+
+          #ifdef CONFIG_TOUCHSCREEN_NT36XXX_ESD_PROTECT"""
+          new = """\t} else {
+          \t\tNVT_ERR("Failed to init pinctrl\\n");
+          \t}
+
+          #ifdef CONFIG_TOUCHSCREEN_NT36XXX_ESD_PROTECT"""
+          if s.count(old) != 1:
+              raise SystemExit("NVT resume pinctrl endif anchor missing/ambiguous")
+          s = s.replace(old, new, 1)
+
+          if s.count("enable_irq_wake(ts->client->irq)") != 1 or s.count("disable_irq_wake(ts->client->irq)") != 1:
+              raise SystemExit("NVT IRQ wake enable/disable pair is not balanced")
+          if "if (ts->gesture_enabled)" not in s or "nvt_irq_enable(true);" not in s:
+              raise SystemExit("NVT DT2W suspend/resume state assertions failed")
+          open(driver, "w").write(s)
+
+          report = [
+              "Device log: NVT IC probe succeeds and reads PID 5907; NVT requests TLMM IRQ GPIO 31.",
+              "Device log: FTS probe fails requesting the same IRQ GPIO with -EBUSY after NVT has claimed it.",
+              "P0-family DTS now disables the non-present FTS alternative and keeps the detected NVT controller.",
+              "NVT enters gesture-wake mode only when gesture_enabled is set; otherwise it enters deep sleep and masks IRQ.",
+              "NVT IRQ wake is balanced on resume and IRQ/pinctrl are restored idempotently.",
+              "DT2W still requires on-device validation with the ROM gesture switch and the actual touch panel."
+          ]
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "a") as f:
+              f.write("\\n" + "\\n".join(report) + "\\n")
+          print("\\n".join(report))
+          PY
+
       - name: Integrate BakaSU with Linux 5.4 manual hooks
         run: |
           set -euxo pipefail
