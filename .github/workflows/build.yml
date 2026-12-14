@@ -462,7 +462,7 @@ jobs:
           log = (
               indent + 'NVT_LOG("SYNTHINK_DT2W_RAW id=%u bytes=%02x,%02x,%02x,%02x,%02x,%02x,%02x,%02x\\n", '
               'input_id, point_data[0], point_data[1], point_data[2], point_data[3], '
-              'point_data[4], point_data[5], point_data[6], point_data[7]);\\n'
+              'point_data[4], point_data[5], point_data[6], point_data[7]);\n'
           )
           s = s[:matches[0].start()] + log + matches[0].group(0) + s[matches[0].end():]
           if s.count("SYNTHINK_DT2W_RAW") != 1:
