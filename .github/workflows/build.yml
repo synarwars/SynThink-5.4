@@ -1450,10 +1450,13 @@ jobs:
           rm -f /data/adb/synthink-ntsync.log
           UNINSTALL
           chmod 0755 "$NTMOD/service.sh" "$NTMOD/uninstall.sh"
-          (cd "$RUNNER_TEMP" && zip -qr "$OUT/SynThink-NTSync-Root-Module.zip" NTSync-Root-Module)
+          (cd "$NTMOD" && zip -qr "$OUT/SynThink-NTSync-Root-Module.zip" .)
           unzip -t "$OUT/SynThink-NTSync-Root-Module.zip" | tail -n 2
-          unzip -p "$OUT/SynThink-NTSync-Root-Module.zip" NTSync-Root-Module/service.sh | grep -q "chmod 0600"
-          unzip -p "$OUT/SynThink-NTSync-Root-Module.zip" NTSync-Root-Module/module.prop | grep -q "root-only"
+          # Magisk/BakaSU module installers require module.prop and service.sh at ZIP root.
+          unzip -Z1 "$OUT/SynThink-NTSync-Root-Module.zip" | grep -Fxq "module.prop"
+          unzip -Z1 "$OUT/SynThink-NTSync-Root-Module.zip" | grep -Fxq "service.sh"
+          unzip -p "$OUT/SynThink-NTSync-Root-Module.zip" service.sh | grep -q "chmod 0600"
+          unzip -p "$OUT/SynThink-NTSync-Root-Module.zip" module.prop | grep -q "root-only"
           ZIP="$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip"
           ZIP_ENTRIES="$(unzip -Z1 "$ZIP")"
           for required in \
