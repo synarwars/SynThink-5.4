@@ -764,7 +764,7 @@ jobs:
           kp=os.path.join(root,'include/linux/lz4.h')
           ks=open(kp).read()
           # Expose upstream's workspace API declarations to all Linux 5.4 callers.
-          ks='#define LZ4_STATIC_LINKING_ONLY\\n'+ks
+          ks='#define LZ4_STATIC_LINKING_ONLY\n'+ks
           compat_api='''
           /* Linux 5.4 callers pass an externally allocated compression workspace. */
           #ifndef LZ4_MEM_COMPRESS
@@ -777,7 +777,7 @@ jobs:
           '''
           idx=ks.rfind('#endif')
           if idx < 0: raise SystemExit('No include guard terminator in kernel LZ4 header')
-          ks=ks[:idx]+compat_api+'\\n'+ks[idx:]
+          ks=ks[:idx]+compat_api+'\n'+ks[idx:]
           open(kp,'w').write(ks)
           open(os.path.join(d,'lz4_kern.h'),'w').write('''/* SPDX-License-Identifier: GPL-2.0 */
           #include <linux/slab.h>
