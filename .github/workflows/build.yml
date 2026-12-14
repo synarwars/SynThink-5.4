@@ -709,13 +709,9 @@ jobs:
           mp = os.path.join(root, "drivers/misc/Makefile")
           k = open(kp).read()
           m = open(mp).read()
-          # Adapt lockdep helpers introduced after this Linux 5.4 baseline.
+          # Adapt only the newer lockdep wrapper; retain NTSYNC held-object checks.
           np = os.path.join(root, "drivers/misc/ntsync.c")
           ns = open(np).read()
-          import re
-          ns, n = re.subn(r"#define ntsync_assert_held\(obj\).*?(?=\n\n)", "#define ntsync_assert_held(obj) do { } while (0)", ns, count=1, flags=re.S)
-          if n != 1:
-              raise SystemExit("NTSYNC held assertion not found; refusing blind compatibility patch")
           include_anchor = "#include <linux/spinlock.h>"
           compat_headers = """#include <linux/lockdep.h>
           #ifndef LOCK_STATE_NOT_HELD
@@ -745,10 +741,11 @@ jobs:
               p = os.path.join(root, rel)
               if not os.path.isfile(p) or os.path.getsize(p) == 0: raise SystemExit("Missing NTSYNC file: " + rel)
           ns = open(os.path.join(root, "drivers/misc/ntsync.c")).read()
-          for token in ("#include <linux/lockdep.h>", "#define LOCK_STATE_NOT_HELD 0", "#define lockdep_assert(condition)", "#define ntsync_assert_held(obj) do { } while (0)"):
-              if token not in ns: raise SystemExit("Missing Linux 5.4 NTSYNC compatibility: " + token)
-          if "lockdep_is_held(" in ns: raise SystemExit("Unsupported lockdep_is_held() remains in NTSYNC")
-          print("NTSYNC driver/UAPI, Linux 5.4 lockdep compatibility and Kconfig/Makefile integration verified.")
+          for token in ("#include <linux/lockdep.h>", "#define LOCK_STATE_NOT_HELD 0", "#define lockdep_assert(condition) WARN_ON_ONCE(!(condition))", "#define ntsync_assert_held(obj)", "lockdep_is_held("):
+              if token not in ns: raise SystemExit("Missing functional Linux 5.4 NTSYNC compatibility: " + token)
+          if "ntsync_assert_held(obj) do { } while (0)" in ns:
+              raise SystemExit("NTSYNC held-object assertions were disabled")
+          print("NTSYNC driver/UAPI, functional Linux 5.4 lockdep checks and Kconfig/Makefile integration verified.")
           PY
           sha256sum "$ROOT/drivers/misc/ntsync.c" "$ROOT/include/uapi/linux/ntsync.h" | tee "$RUNNER_TEMP/ntsync-source-sha256.txt"
       - name: Upgrade in-kernel LZ4 to upstream 1.11.1 with safety fixes
@@ -1077,14 +1074,14 @@ jobs:
               raise SystemExit("Could not uniquely locate the stock genksyms command")
           new = "\n".join([
               "cmd_gensymtypes_c = \\\",
-              "    $(CPP) -D__GENKSYMS__ $(c_flags) $< > $(@D)/.$(@F).genksyms.i; cpp_rc=$$$$?; \\\",
-              "    if [ $$$$cpp_rc -ne 0 ]; then rm -f $(@D)/.$(@F).genksyms.i; exit $$$$cpp_rc; fi; \\\",
+              "    $(CPP) -D__GENKSYMS__ $(c_flags) $< > $(@D)/.$(@F).genksyms.i; cpp_rc=$?; \\\",
+              "    if [ $cpp_rc -ne 0 ]; then rm -f $(@D)/.$(@F).genksyms.i; exit $cpp_rc; fi; \\\",
               "    scripts/genksyms/genksyms $(if $(1), -T $(2)) \\\",
               "     $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS)) \\\",
               "     $(if $(KBUILD_PRESERVE),-p) \\\",
               "     -r $(firstword $(wildcard $(2:.symtypes=.symref) /dev/null)) \\\",
-              "     < $(@D)/.$(@F).genksyms.i; genksyms_rc=$$$$?; \\\",
-              "    rm -f $(@D)/.$(@F).genksyms.i; exit $$$$genksyms_rc"
+              "     < $(@D)/.$(@F).genksyms.i; genksyms_rc=$?; \\\",
+              "    rm -f $(@D)/.$(@F).genksyms.i; exit $genksyms_rc"
           ])
           s = s[:start] + new + s[end:]
           open(p, "w").write(s)
