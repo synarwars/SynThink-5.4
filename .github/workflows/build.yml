@@ -1098,7 +1098,7 @@ jobs:
           src = open(sys.argv[1]).read()
           # glibc's cross sysroot already defines Linux __u32/__u64/__s64
           # through its standard UAPI headers; do not redeclare ABI typedefs.
-          src, n = re.subn(r"^#include <linux/types.h>\\s*$", "", src, flags=re.M)
+          src, n = re.subn(r"^#include <linux/types.h>\s*$", "", src, flags=re.M)
           if n != 1: raise SystemExit("NTSYNC UAPI type include anchor missing or ambiguous")
           if not all(x in src for x in ("struct ntsync_sem_args", "struct ntsync_wait_args", "NTSYNC_IOC_WAIT_ANY")): raise SystemExit("NTSYNC UAPI declarations are incomplete")
           open(sys.argv[2], "w").write(src)
