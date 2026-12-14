@@ -819,6 +819,29 @@ jobs:
           ccflags-y += -O3 -DLZ4_FREESTANDING=1 -DLZ4_USER_MEMORY_FUNCTIONS=1 -DLZ4_FAST_DEC_LOOP=1 -DLZ4_STATIC_LINKING_ONLY
           obj-y += lz4.o lz4_kern.o
           ''')
+          # Adapt the one Linux 5.4 legacy caller at its translation unit, after all includes are known.
+          # This avoids relying on a copied public header being selected by the compiler's include search order.
+          legacy = os.path.join(root, "crypto/lz4.c")
+          cs = open(legacy).read()
+          include = "#include <linux/lz4.h>"
+          if cs.count(include) != 1:
+              raise SystemExit("crypto/lz4.c: expected exactly one Linux LZ4 include; refusing compatibility patch")
+          shim = """#define LZ4_STATIC_LINKING_ONLY
+          #include <linux/lz4.h>
+          /* Preserve Linux 5.4's workspace-based compression call using upstream LZ4 1.11.1. */
+          #ifndef LZ4_MEM_COMPRESS
+          #define LZ4_MEM_COMPRESS LZ4_STREAMSIZE
+          #endif
+          #define LZ4_compress_default(src,dst,srcSize,dstCap,wrkmem) \\
+              LZ4_compress_fast_extState((wrkmem),(src),(dst),(srcSize),(dstCap),1)
+          """
+          cs = cs.replace(include, shim, 1)
+          open(legacy, "w").write(cs)
+          patched = open(legacy).read()
+          for required in ("#define LZ4_STATIC_LINKING_ONLY", "#define LZ4_MEM_COMPRESS LZ4_STREAMSIZE", "#define LZ4_compress_default(src,dst,srcSize,dstCap,wrkmem)", "LZ4_compress_fast_extState"):
+              if required not in patched:
+                  raise SystemExit("crypto/lz4.c compatibility shim verification failed: " + required)
+          print("Verified: crypto/lz4.c explicitly opts into upstream workspace API; workspace size derives from LZ4_STREAMSIZE.")
           print('Installed upstream LZ4 1.11.1 plus in-place and kernel-compatibility fixes.')
           PY
           grep -q '^#define LZ4_VERSION_MINOR   11' "$ROOT/lib/lz4/lz4.h"
