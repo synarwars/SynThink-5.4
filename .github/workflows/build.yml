@@ -297,7 +297,8 @@ jobs:
               brace = text.find("{", start)
               depth = 0
               quote = False
-              escaped = False              for i in range(brace, len(text)):
+              escaped = False
+              for i in range(brace, len(text)):
                   c = text[i]
                   if quote:
                       if escaped:
