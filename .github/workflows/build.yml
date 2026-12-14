@@ -780,6 +780,11 @@ jobs:
           ks=ks[:idx]+compat_api+'\n'+ks[idx:]
           open(kp,'w').write(ks)
           shutil.copyfile(kp, os.path.join(root,'include/linux/lz4.h'))
+          exported=open(os.path.join(root,'include/linux/lz4.h')).read()
+          for required in ('#define LZ4_MEM_COMPRESS', '#define LZ4_compress_default(', 'LZ4_compress_fast_extState'):
+              if required not in exported:
+                  raise SystemExit('Missing Linux 5.4 LZ4 compatibility declaration: '+required)
+          print('Verified: exported kernel LZ4 header contains workspace size and 5-argument compatibility API.')
           open(os.path.join(d,'lz4_kern.h'),'w').write('''/* SPDX-License-Identifier: GPL-2.0 */
           #include <linux/slab.h>
           #include <linux/string.h>
