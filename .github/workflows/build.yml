@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: synthink-beryllium-baseline
-  cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-26.04
