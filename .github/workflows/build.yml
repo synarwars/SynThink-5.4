@@ -83,7 +83,7 @@ jobs:
           fw_names = sorted(set(re.findall(r'"([^"]+\.fw)"', nvt)))
           lines.append("NVT firmware names referenced in driver: " + (", ".join(fw_names) or "none found in driver text"))
           lines.append("FTS MI driver Kconfig exists: " + str("config TOUCHSCREEN_FTS_MI" in fts_k))
-          lines.append("Both touch controller alternatives must remain available; runtime I2C identity and GPIO ownership require device validation.")
+          lines.append("Touch controller selection is performed at build time; only the selected NVT or FTS node may remain enabled because both share IRQ/reset GPIOs.")
           lines.append("")
           lines.append("=== GPU interconnect naming ===")
           lines.append('Adreno requests ICC path "l3_path": ' + str('of_icc_get(&device->pdev->dev, "l3_path")' in adreno))
@@ -297,7 +297,7 @@ jobs:
           set -euxo pipefail
           ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
           python3 - "$ROOT" <<'PY'
-          import os, sys
+          import os, re, sys
           root = sys.argv[1]
           dts = os.path.join(root, "arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
           driver = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
@@ -344,13 +344,14 @@ jobs:
               node = ds[begin:finish]
               if node.count('compatible = "' + compatible + '";') != 1:
                   raise SystemExit("Unexpected compatible in " + node_name)
-              node = node.replace('\n\t\tstatus = "disabled";', "")
-              node = node.replace('\n\tstatus = "disabled";', "")
               enabled = (node_name == ("novatek@62" if variant == "NVT" else "focaltech@38"))
-              if not enabled and 'status = "disabled";' not in node:
-                  node = node[:-1] + '\n\t\tstatus = "disabled";\n\t}'
-              if enabled and 'status = "disabled";' in node:
-                  raise SystemExit("Selected panel node remains disabled: " + node_name)
+              # Remove every existing status property before writing exactly one.
+              node = re.sub(r'(?m)^\s*status\s*=\s*"[^"]+";\s*\n?', "", node)
+              state = "okay" if enabled else "disabled"
+              node = node[:-1] + '\n\t\tstatus = "' + state + '";\n\t}'
+              statuses = re.findall(r'(?m)^\s*status\s*=\s*"([^"]+)";', node)
+              if statuses != [state]:
+                  raise SystemExit("DTS status verification failed for " + node_name + ": " + repr(statuses))
               ds = ds[:begin] + node + ds[finish:]
           if ds.count('compatible = "novatek,NVT-ts";') != 1 or ds.count('compatible = "focaltech,focal";') != 1:
               raise SystemExit("Touchscreen DTS alternatives are missing or duplicated")
@@ -444,10 +445,10 @@ jobs:
           report = [
               "Device log: NVT IC probe succeeds and reads PID 5907; NVT requests TLMM IRQ GPIO 31.",
               "Device log: FTS probe fails requesting the same IRQ GPIO with -EBUSY after NVT has claimed it.",
-              "P0-family DTS keeps both NVT and FTS alternatives available; the matching physical controller must pass I2C probe.",
+              "Build-time PANEL_VARIANT selects exactly one controller; the other node is disabled to prevent shared GPIO contention.",
               "NVT enters gesture-wake mode only when gesture_enabled is set; otherwise it enters deep sleep and masks IRQ.",
               "NVT IRQ wake is balanced on resume and IRQ/pinctrl are restored idempotently.",
-              "FTS is no longer globally disabled; per-device I2C probe decides which physical panel driver binds.",
+              "FTS can only be selected by building with PANEL_VARIANT=FTS; this target defaults to NVT based on the supplied PID 5907 logs.",
               "Shared IRQ/reset GPIO ownership must be confirmed on both NVT and FTS devices in runtime logs.",
               "DT2W still requires on-device validation with the ROM gesture switch and the actual touch panel."
           ]
