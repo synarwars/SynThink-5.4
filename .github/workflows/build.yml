@@ -452,6 +452,25 @@ jobs:
           root, tmp = sys.argv[1:]
           path = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
           s = open(path).read()
+          # Do not wake the system for every touchscreen IRQ while suspended.
+          # Only a decoded, supported gesture that is about to emit a key may
+          # request a wakeup event. Invalid IDs/I2C failures must stay inert.
+          early_wake = """#if WAKEUP_GESTURE
+          	if (likely(bTouchIsAwake == 0)) {
+          		pm_wakeup_event(&ts->input_dev->dev, 5000);
+          	}
+          #endif
+
+          	mutex_lock(&ts->lock);"""
+          if s.count(early_wake) != 1:
+              raise SystemExit("NVT early wake-event block missing or ambiguous")
+          s = s.replace(early_wake, """	mutex_lock(&ts->lock);""", 1)
+          key_emit = "\tif (keycode > 0) {\n\t\tinput_report_key(ts->input_dev, keycode, 1);"
+          if s.count(key_emit) != 1:
+              raise SystemExit("NVT gesture key emission anchor missing or ambiguous")
+          s = s.replace(key_emit, "\tif (keycode > 0) {\n\t\tpm_wakeup_event(&ts->input_dev->dev, 5000);\n\t\tinput_report_key(ts->input_dev, keycode, 1);", 1)
+          if "pm_wakeup_event(&ts->input_dev->dev, 5000);" not in s:
+              raise SystemExit("NVT validated gesture wake event insertion failed")
           # Capture the raw bytes at the existing suspended-IRQ decode call.
           # This is intentionally diagnostic: no gesture ID is reinterpreted.
           pattern = r'(?m)^(\s*)nvt_ts_wakeup_gesture_report\(input_id,\s*point_data\);'
