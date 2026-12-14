@@ -730,8 +730,6 @@ jobs:
           fi
           cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
           cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/performance-symbol-audit.txt" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/bore-patch-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
@@ -746,77 +744,6 @@ jobs:
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
             echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
             echo "Kernel release: 5.4.302-SynThink"
-            if [ -s "$RUNNER_TEMP/bore-patch-audit.txt" ]; then
-              echo "BORE: pinned Linux 5.4 BORE 5.1.0 patch applied and source hooks verified."
-            else
-              echo "BORE: NOT applied/verified; inspect the BORE patch step log. This report does not claim BORE is active."
-            fi
-            if grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
-            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
-            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
-              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
-            else
-              echo "AnyKernel3 ZIP not produced."
-            fi
-            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
-          } > "$OUT/BUILD-REPORT.txt"
-
-      - name: Upload build diagnostics (including partial outputs on failure)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SynThink-5.4.302-Beryllium-build-diagnostics
-          path: ${{ runner.temp }}/synthink-output/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload verified flashable ZIP
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SynThink-5.4.302-Beryllium-FLASHABLE
-          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
-          if-no-files-found: error
-          retention-days: 14
- "$ROOT/out/.config" 2>/dev/null; then
-              echo "CPU governor default: performance (verified in final .config)."
-            else
-              echo "CPU governor default: performance NOT verified; inspect final .config."
-            fi
-            if grep -q '^CONFIG_KSU_MANUAL_HOOK=y
-            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
-            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
-              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
-            else
-              echo "AnyKernel3 ZIP not produced."
-            fi
-            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
-          } > "$OUT/BUILD-REPORT.txt"
-
-      - name: Upload build diagnostics (including partial outputs on failure)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SynThink-5.4.302-Beryllium-build-diagnostics
-          path: ${{ runner.temp }}/synthink-output/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload verified flashable ZIP
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SynThink-5.4.302-Beryllium-FLASHABLE
-          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
-          if-no-files-found: error
-          retention-days: 14
- "$ROOT/out/.config" 2>/dev/null; then
-              echo "Root: BakaSU manual-hook mode enabled in final .config."
-            else
-              echo "Root: BakaSU manual-hook mode NOT verified in final .config."
-            fi
-            echo "Maple is not selected: the available Maple source is a legacy elevator and does not implement the blk-mq interface used by UFS storage; BFQ remains the verified blk-mq scheduler candidate."
-            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
             if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
               echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
             else
