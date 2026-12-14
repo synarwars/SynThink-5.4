@@ -960,7 +960,7 @@ jobs:
                   raise SystemExit("Required compression Makefile is missing: " + rel)
               data = open(path).read()
               if "ccflags-y += -O3" not in data:
-                  data = "ccflags-y += -O3\\n" + data
+                  data = "ccflags-y += -O3\n" + data
               if data.count("ccflags-y += -O3") != 1:
                   raise SystemExit("Expected exactly one -O3 flag in " + rel)
               open(path, "w").write(data)
@@ -1286,7 +1286,9 @@ jobs:
           done
           {
             echo "Debug/tracing options disabled in resolved config:"
-            grep -E '^# CONFIG_(DEBUG_KERNEL|SCHED_DEBUG|FTRACE|DEBUG_FS) is not set
+            grep -E '^# CONFIG_(DEBUG_KERNEL|SCHED_DEBUG|FTRACE|DEBUG_FS) is not set$' out/.config
+          } | tee "$RUNNER_TEMP/debug-config-audit.txt"
+          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_SCHED_WALT|CONFIG_SCHED_BORE|CONFIG_PSI|CONFIG_SCHED_HRTICK|CONFIG_MSM_PERFORMANCE|CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE|CONFIG_NTSYNC|CONFIG_IOSCHED_BFQ|CONFIG_MQ_IOSCHED_DEADLINE|CONFIG_MQ_IOSCHED_KYBER)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
           grep -q '^CONFIG_ARCH_SDM845=y$' out/.config
           grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
           grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
