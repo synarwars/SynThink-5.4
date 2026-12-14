@@ -77,16 +77,18 @@ jobs:
               (d/'kernel').write_bytes(data[ko:ko+ksize])
               (d/'ramdisk.cpio.compressed').write_bytes(data[ro:ro+rsize])
               (d/'header.txt').write_text(
-                  f'image={img.name} size={len(data)} sha256={hashlib.sha256(data).hexdigest()}\\n'
-                  f'header_version={hver} page_size={page} kernel_size={ksize} ramdisk_size={rsize} second_size={ssize}\\n'
-                  f'kernel_offset={ko} ramdisk_offset={ro} second_offset={so}\\n'
+                  f'image={img.name} size={len(data)} sha256={hashlib.sha256(data).hexdigest()}\n'
+                  f'header_version={hver} page_size={page} kernel_size={ksize} ramdisk_size={rsize} second_size={ssize}\n'
+                  f'kernel_offset={ko} ramdisk_offset={ro} second_offset={so}\n'
               )
           PY
           for name in working legacy; do
             DIR="$RUNNER_TEMP/audit/$name"
             file "$DIR/kernel" "$DIR/ramdisk.cpio.compressed" | tee "$DIR/component-types.txt"
-            strings "$DIR/kernel" | grep -m 20 -E 'Linux version|clang version|GCC:|SMP PREEMPT' > "$DIR/kernel-identity.txt" || true
-            MAGIC=$(od -An -tx1 -N6 "$DIR/ramdisk.cpio.compressed" | tr -d ' \\n')
+            gzip -dc "$DIR/kernel" > "$DIR/kernel.raw"
+            file "$DIR/kernel.raw" >> "$DIR/component-types.txt"
+            strings "$DIR/kernel.raw" | grep -m 30 -E 'Linux version|clang version|GCC:|SMP PREEMPT|SynThink|Hydra-Kernel' > "$DIR/kernel-identity.txt" || true
+            MAGIC=$(od -An -tx1 -N6 "$DIR/ramdisk.cpio.compressed" | tr -d ' \n')
             case "$MAGIC" in
               1f8b*) gzip -dc "$DIR/ramdisk.cpio.compressed" > "$DIR/ramdisk.raw" ;;
               fd377a585a00*) xz -dc "$DIR/ramdisk.cpio.compressed" > "$DIR/ramdisk.raw" ;;
@@ -98,7 +100,9 @@ jobs:
             esac
             mkdir -p "$DIR/ramdisk"
             (cd "$DIR/ramdisk" && cpio -idm --no-absolute-filenames < ../ramdisk.raw)
-            find "$DIR/ramdisk" -type f -printf '%P\\n' | sort > "$DIR/ramdisk-files.txt"
+            (cd "$DIR" && cpio -itv < ramdisk.raw) > "$DIR/ramdisk-cpio-list.txt"
+            find "$DIR/ramdisk" -type l -printf '%P -> %l\n' | sort > "$DIR/ramdisk-symlinks.txt"
+            find "$DIR/ramdisk" -type f -printf '%P\n' | sort > "$DIR/ramdisk-files.txt"
             grep -RInE 'bootanimation|service bootanim|ctl.start.*bootanim|init.*boot|on boot|on property:sys.boot_completed|recovery|display' "$DIR/ramdisk" --include='*.rc' --include='*.prop' --include='fstab*' > "$DIR/ramdisk-boot-display-hits.txt" || true
             (cd "$DIR/ramdisk" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$DIR/ramdisk-file-hashes.txt"
           done
@@ -114,7 +118,7 @@ jobs:
           for name in ('working','legacy'):
               d=root/name
               report += [f'===== {name.upper()} BOOT IMAGE =====']
-              for fn in ('header.txt','component-types.txt','kernel-identity.txt','ramdisk-files.txt','ramdisk-boot-display-hits.txt'):
+              for fn in ('header.txt','component-types.txt','kernel-identity.txt','ramdisk-cpio-list.txt','ramdisk-files.txt','ramdisk-symlinks.txt','ramdisk-boot-display-hits.txt'):
                   p=d/fn
                   report.append(f'--- {fn} ---')
                   if p.exists(): report.extend(p.read_text(errors='replace').splitlines()[:500])
@@ -136,7 +140,7 @@ jobs:
                      '===== BOOTANIMATION SCOPE =====',
                      'The Build 42 ZIP contains Image.gz-dtb and AnyKernel3 installer files only; it does not include /system/media/bootanimation.zip or /product/media/bootanimation.zip.',
                      'The installer calls split_boot and flash_boot and retains the existing device ramdisk. The ROM-side bootanimation asset and init/service configuration are outside this ZIP and cannot be certified from kernel source alone.']
-          out='\\n'.join(report)+'\\n'
+          out='\n'.join(report)+'\n'
           (root/'boot-ramdisk-display-audit.txt').write_text(out)
           print(out[:100000])
           PY
