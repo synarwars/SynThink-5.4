@@ -1249,7 +1249,7 @@ jobs:
           grep -q '^CONFIG_WATCHDOG=y$' out/.config
           # SCHED_BORE is intentionally excluded from this panel/display-only validation build.
           grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y$' out/.config
-          grep -q '^CONFIG_NTSYNC=m          grep -q '^CONFIG_IOSCHED_BFQ=y$' out/.config
+          grep -q '^CONFIG_NTSYNC=m$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
           grep -q '^# CONFIG_KSU_TRACEPOINT_HOOK is not set$' out/.config
