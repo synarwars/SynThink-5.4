@@ -841,10 +841,10 @@ jobs:
           cs = cs.replace(include, shim, 1)
           open(legacy, "w").write(cs)
           patched = open(legacy).read()
-          for required in ("#define LZ4_STATIC_LINKING_ONLY", "#define LZ4_MEM_COMPRESS LZ4_STREAMSIZE", "#define LZ4_compress_default(src,dst,srcSize,dstCap,wrkmem)", "LZ4_compress_fast_extState"):
+          for required in ("#define LZ4_STATIC_LINKING_ONLY", "#undef LZ4_MEM_COMPRESS", "#define LZ4_MEM_COMPRESS LZ4_sizeofState()", "#define LZ4_compress_default(src,dst,srcSize,dstCap,wrkmem)", "LZ4_compress_fast_extState"):
               if required not in patched:
                   raise SystemExit("crypto/lz4.c compatibility shim verification failed: " + required)
-          print("Verified: crypto/lz4.c explicitly opts into upstream workspace API; workspace size derives from LZ4_STREAMSIZE.")
+          print("Verified: crypto/lz4.c uses upstream LZ4_sizeofState() for its workspace and maps the legacy 5-argument caller to LZ4_compress_fast_extState.")
           print('Installed upstream LZ4 1.11.1 plus in-place and kernel-compatibility fixes.')
           PY
           grep -q '^#define LZ4_VERSION_MINOR   11' "$ROOT/lib/lz4/lz4.h"
