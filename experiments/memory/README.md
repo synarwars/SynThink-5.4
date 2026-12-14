@@ -34,25 +34,25 @@ For MGLRU, identify the real 5.4 implementation/patch series (including Android 
 No experiment may be merged into Main Build without separate validation and user approval.
 
 
-## Update ledger — 2026-12-14
 
-### Approach used in this update
-- Do not stop at the upstream Simple LMK Kconfig restriction. Attempt to apply the linux-5.4 upstream commit series, then adapt only the Kconfig dependency that excludes MEMCG/PSI while retaining the mutual exclusion with Android's legacy lowmemorykiller.
-- Discover and attempt the Android Common `android12-5.4` MGLRU commit series against the exact SynThink 5.4.302 source archive.
-- Run defconfig/olddefconfig with Simple LMK and MGLRU enabled, while asserting that MEMCG, MEMCG_SWAP, PSI, and ZRAM remain enabled.
-- Use the project's pinned Neutron Clang toolchain for compile and AnyKernel3 packaging.
-- Keep the work confined to `experiment/5.4`; Main Build remains unchanged.
+## Update ledger — 2026-12-14 (Main-derived experiment correction)
 
-### Current state
-- Integration/build workflow: `.github/workflows/memory-experiment.yml`.
-- The workflow is designed to publish diagnostics even if patch application or compilation fails.
-- A run was started from commit `6d09129fb907cb30f70a3d91c39c61ec5becac5a`; its result must be checked before calling the integration successful.
-- No device-ready ZIP is confirmed yet. Only a completed build plus a verified ZIP artifact can be offered for POCO F1 testing.
-- The earlier edits to the general `build.yml` were reverted from the pre-experiment commit so this experiment does not alter the Main Build workflow.
+### Approach and source lineage
+- Confirmed authoritative Main Build branch: `main`, commit `1ec5bf20400f6be80e439cad91631c0230624668`.
+- Confirmed `experiment/5.4` already descends from Main Build (zero commits behind `main`); do not reset it to the older `fix/hydra-stock-display-baseline` branch.
+- Replaced the experiment-only archive recipe with a copy of Main Build's build path: same source archive, BakaSU manual hooks, verified boot references, recovered known-working kernel config, pinned Neutron Clang, full Beryllium DTB build, and AnyKernel3 packaging.
+- Added Simple LMK and Android Common MGLRU integration only to the experiment workflow. Config assertions preserve MEMCG, MEMCG_SWAP, PSI, and ZRAM.
+- Main branch workflow and source remain unchanged; all experimental changes remain on `experiment/5.4`.
 
-### Required evidence before device testing
-1. Both upstream patch series apply without unresolved rejects.
-2. Resolved config confirms `CONFIG_ANDROID_SIMPLE_LMK=y`, `CONFIG_LRU_GEN=y`, `CONFIG_LRU_GEN_ENABLED=y`, `CONFIG_MEMCG=y`, `CONFIG_MEMCG_SWAP=y`, `CONFIG_PSI=y`, and `CONFIG_ZRAM=y`.
-3. ARM64 kernel and Beryllium DTBs compile successfully.
-4. AnyKernel3 ZIP passes archive validation and is present as a successful Actions artifact.
-5. Device testing separately confirms Android startup, LMK response under memory pressure, MGLRU runtime activation, and preserved ZRAM/swap behavior.
+### Audit of previous failure
+- Run `49417092735` failed at the first Simple LMK patch because broad commit matching included unrelated Android lowmemorykiller staging commits. It never reached MGLRU, configuration, compilation, or packaging.
+- Commit discovery is narrowed to upstream `simple_lmk:` feature commits. Any remaining patch conflicts will be handled from the actual Action log.
+- No flashable ZIP is claimed until the corrected workflow completes and its artifact is verified.
+
+### Validation gates
+1. Source and integration patches apply cleanly.
+2. Main Build preparation and BakaSU/manual-hook integration are retained.
+3. Config confirms Simple LMK/MGLRU enabled and MEMCG, MEMCG_SWAP, PSI, ZRAM preserved; legacy Android lowmemorykiller is disabled for mutual exclusion.
+4. ARM64 Image.gz-dtb and all five Beryllium DTBs compile.
+5. AnyKernel3 ZIP passes validation and is uploaded.
+6. POCO F1 boot/runtime tests remain separate from CI success.
