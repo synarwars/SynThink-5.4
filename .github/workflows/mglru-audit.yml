@@ -39,9 +39,9 @@ jobs:
             echo "=== Baseline memory-management configuration ==="
             grep -nE 'CONFIG_(MEMCG|MEMCG_SWAP|ZSMALLOC|ZRAM|COMPACTION|MIGRATION|NUMA|TRANSPARENT_HUGEPAGE|LRU_GEN|LRU_GEN_ENABLED)=' "$ROOT/arch/arm64/configs/vendor/hydra_defconfig" || true
             echo "=== Android Common candidate refs ==="
-            git ls-remote --heads https://android.googlesource.com/kernel/common 'refs/heads/android13-5.4' 'refs/heads/android14-5.4'
-            echo "=== Fetch android13-5.4 reference ==="
-            git clone --depth 1 --single-branch --branch android13-5.4 https://android.googlesource.com/kernel/common "$RUNNER_TEMP/common-5.4"
+            git ls-remote --heads https://android.googlesource.com/kernel/common 'refs/heads/android12-5.4' 'refs/heads/android12-5.4-lts'
+            echo "=== Fetch Android Common android12-5.4 reference ==="
+            git clone --depth 1 --single-branch --branch android12-5.4 https://android.googlesource.com/kernel/common "$RUNNER_TEMP/common-5.4"
             echo "=== MGLRU Kconfig and implementation anchors ==="
             grep -RniE 'config LRU_GEN|LRU_GEN_ENABLED|lru_gen_enabled|lru_gen_add|lru_gen_del|lru_gen_init|lru_gen' "$RUNNER_TEMP/common-5.4/mm/Kconfig" "$RUNNER_TEMP/common-5.4/mm/Makefile" "$RUNNER_TEMP/common-5.4/mm" --include='*.c' --include='*.h' | head -n 1200 || true
             echo "=== Files added/changed in MGLRU-bearing reference versus SynThink ==="
@@ -56,7 +56,7 @@ jobs:
             echo "=== Reference MGLRU configuration options ==="
             grep -n -A35 -B5 'config LRU_GEN' "$RUNNER_TEMP/common-5.4/mm/Kconfig" || true
             echo "=== Do not cherry-pick whole files ==="
-            echo "This report is an audit only. A safe backport requires commit-by-commit dependency resolution and build validation against the exact SynThink base."
+            echo "This report is an audit only. Confirm MGLRU symbols actually exist in this Android Common 5.4 ref. A safe backport requires commit-by-commit dependency resolution and build validation against the exact SynThink base."
           } | tee "$RUNNER_TEMP/mglru-audit.txt"
 
       - name: Upload audit report
