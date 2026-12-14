@@ -1096,7 +1096,11 @@ jobs:
           python3 - "$ROOT/include/uapi/linux/ntsync.h" "$TEST/userspace-include/linux/ntsync.h" <<'PY'
           import re, sys
           src = open(sys.argv[1]).read()
-          src, n = re.subn(r"#include <linux/types.h>", "#include <stdint.h>\\ntypedef uint32_t __u32;\\ntypedef uint64_t __u64;\\ntypedef int64_t __s64;", src)
+          replacement = """#include <stdint.h>
+          typedef uint32_t __u32;
+          typedef uint64_t __u64;
+          typedef int64_t __s64;"""
+          src, n = re.subn(r"#include <linux/types.h>", lambda m: replacement, src)
           if n != 1: raise SystemExit("NTSYNC UAPI type include anchor missing or ambiguous")
           if not all(x in src for x in ("struct ntsync_sem_args", "struct ntsync_wait_args", "NTSYNC_IOC_WAIT_ANY")): raise SystemExit("NTSYNC UAPI declarations are incomplete")
           open(sys.argv[2], "w").write(src)
@@ -1260,7 +1264,7 @@ jobs:
           grep -q '^CONFIG_WATCHDOG=y$' out/.config
           # SCHED_BORE is intentionally excluded from this panel/display-only validation build.
           grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y$' out/.config
-          grep -q '^CONFIG_MODULES=y
+          grep -q '^CONFIG_MODULES=y$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
           grep -q '^# CONFIG_KSU_TRACEPOINT_HOOK is not set$' out/.config
@@ -3308,7 +3312,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
  out/.config
-          grep -q '^CONFIG_NTSYNC=m
+          grep -q '^CONFIG_NTSYNC=m$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
           grep -q '^# CONFIG_KSU_TRACEPOINT_HOOK is not set$' out/.config
