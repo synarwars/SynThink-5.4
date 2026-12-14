@@ -947,27 +947,27 @@ jobs:
           ! grep -q 'U32 const current' "$ROOT/lib/lz4/lz4.c"
           grep -q 'U32 const current' <(curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.c")
           sha256sum "$ROOT/lib/lz4/lz4.c" "$ROOT/lib/lz4/lz4.h" "$ROOT/lib/lz4/lz4_kern.c" | tee "$RUNNER_TEMP/lz4-source-sha256.txt"
-      - name: Apply compression optimization flags to LZ4 and ZSTD
-        run: |
-          set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          python3 - "$ROOT" <<'PY'
-          import os, sys
-          root = sys.argv[1]
-          for rel in ("lib/lz4/Makefile", "lib/zstd/Makefile"):
-              path = os.path.join(root, rel)
-              if not os.path.isfile(path):
-                  raise SystemExit("Required compression Makefile is missing: " + rel)
-              data = open(path).read()
-              if "ccflags-y += -O3" not in data:
-                  data = "ccflags-y += -O3\n" + data
-              if data.count("ccflags-y += -O3") != 1:
-                  raise SystemExit("Expected exactly one -O3 flag in " + rel)
-              open(path, "w").write(data)
-              print("Verified -O3 in " + rel)
-          PY
-          grep -nFx 'ccflags-y += -O3' "$ROOT/lib/lz4/Makefile"
-          grep -nFx 'ccflags-y += -O3' "$ROOT/lib/zstd/Makefile"
+     - name: Apply compression optimization flags to LZ4 and ZSTD
+       run: |
+         set -euxo pipefail
+         ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+         python3 - "$ROOT" <<'PY'
+         import os, sys
+         root = sys.argv[1]
+         for rel in ("lib/lz4/Makefile", "lib/zstd/Makefile"):
+             path = os.path.join(root, rel)
+             if not os.path.isfile(path):
+                 raise SystemExit("Required compression Makefile is missing: " + rel)
+             data = open(path).read()
+             if "ccflags-y += -O3" not in data:
+                 data = "ccflags-y += -O3\n" + data
+             if data.count("ccflags-y += -O3") != 1:
+                 raise SystemExit("Expected exactly one -O3 flag in " + rel)
+             open(path, "w").write(data)
+             print("Verified -O3 in " + rel)
+         PY
+         grep -nFx 'ccflags-y += -O3' "$ROOT/lib/lz4/Makefile"
+         grep -nFx 'ccflags-y += -O3' "$ROOT/lib/zstd/Makefile"
       - name: Run upstream LZ4 v1.11.1 round-trip tests and prepare NTSYNC device self-test
         run: |
           set -euxo pipefail
