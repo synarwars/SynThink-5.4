@@ -811,7 +811,7 @@ jobs:
           kp=os.path.join(root,'include/linux/lz4.h')
           ks=open(kp).read()
           # Expose upstream's workspace API declarations to all Linux 5.4 callers.
-          ks=chr(10)+'#define LZ4_STATIC_LINKING_ONLY'+chr(10)+ks
+          ks=chr(10)+'#ifndef LZ4_STATIC_LINKING_ONLY'+chr(10)+'#define LZ4_STATIC_LINKING_ONLY'+chr(10)+'#endif'+chr(10)+ks
           compat_api='''
           /* Linux 5.4 callers pass an externally allocated compression workspace. */
           #ifndef LZ4_MEM_COMPRESS
@@ -845,6 +845,8 @@ jobs:
           #define LZ4_memmove(d,s,n) memmove((d),(s),(n))
           ''')
           open(os.path.join(d,'lz4_kern.c'),'w').write('''// SPDX-License-Identifier: GPL-2.0
+          /* Define LZ4_FREESTANDING memory hooks before parsing upstream lz4.h. */
+          #include "lz4_kern.h"
           #include <linux/lz4.h>
           #include <linux/module.h>
           #include <linux/slab.h>
@@ -896,6 +898,13 @@ jobs:
               if required not in patched:
                   raise SystemExit("crypto/lz4.c compatibility shim verification failed: " + required)
           print("Verified: crypto/lz4.c uses upstream LZ4_sizeofState() for its workspace and maps the legacy 5-argument caller to LZ4_compress_fast_extState.")
+          kern_c=open(os.path.join(d,'lz4_kern.c')).read()
+          if kern_c.find('#include "lz4_kern.h"') > kern_c.find('#include <linux/lz4.h>') or kern_c.count('#include "lz4_kern.h"') != 1:
+              raise SystemExit('lz4_kern.c must load LZ4_FREESTANDING memory hooks before linux/lz4.h')
+          for hook in ('#define LZ4_memset', '#define LZ4_memcpy', '#define LZ4_memmove'):
+              if hook not in open(os.path.join(d,'lz4_kern.h')).read():
+                  raise SystemExit('Missing kernel memory hook: ' + hook)
+          print('Verified: lz4_kern.c defines all LZ4_FREESTANDING hooks before including the v1.11.1 public header.')
           print('Installed upstream LZ4 1.11.1 plus in-place and kernel-compatibility fixes.')
           PY
           grep -q '^#define LZ4_VERSION_MINOR   11' "$ROOT/lib/lz4/lz4.h"
