@@ -355,7 +355,7 @@ jobs:
               "DT2W still requires on-device validation with the ROM gesture switch and the actual touch panel."
           ]
           with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "a") as f:
-              f.write("\\n" + "\\n".join(report) + "\\n")
+              f.write("\\n" + "\\n".join(report) + "\n")
           print("\\n".join(report))
           PY
 
@@ -474,7 +474,7 @@ jobs:
           root, tmp = sys.argv[1:]
           files = glob.glob(root + "/**/Kconfig*", recursive=True)
           text = "\n".join(open(p, errors="ignore").read() for p in files if os.path.isfile(p))
-          symbols = set(re.findall(r'^\\s*config\\s+([A-Z0-9_]+)', text, re.M))
+          symbols = set(re.findall(r'^\s*config\s+([A-Z0-9_]+)', text, re.M))
           wanted = ["SCHED_WALT", "SCHED_BORE", "PSI", "SCHED_HRTICK",
                     "MSM_PERFORMANCE", "CPU_FREQ_DEFAULT_GOV_PERFORMANCE",
                     "IOSCHED_CFQ", "DEFAULT_IOSCHED"]
@@ -482,9 +482,9 @@ jobs:
           missing = [x for x in wanted if x not in symbols]
           hydra = sorted(x for x in symbols if "HYDRA" in x or "SCHED" in x and "HYBRID" in x)
           with open(os.path.join(tmp, "performance-symbol-audit.txt"), "w") as f:
-              f.write("Requested exact symbols present: " + ", ".join(present) + "\\n")
-              f.write("Requested exact symbols absent: " + ", ".join(missing) + "\\n")
-              f.write("Hydra/hybrid scheduler candidates: " + ", ".join(hydra) + "\\n")
+              f.write("Requested exact symbols present: " + ", ".join(present) + "\n")
+              f.write("Requested exact symbols absent: " + ", ".join(missing) + "\n")
+              f.write("Hydra/hybrid scheduler candidates: " + ", ".join(hydra) + "\n")
           print(open(os.path.join(tmp, "performance-symbol-audit.txt")).read())
           PY
           for sym in SCHED_WALT SCHED_BORE PSI SCHED_HRTICK MSM_PERFORMANCE CPU_FREQ_DEFAULT_GOV_PERFORMANCE IOSCHED_CFQ; do
