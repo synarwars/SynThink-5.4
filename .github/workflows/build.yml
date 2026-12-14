@@ -744,7 +744,21 @@ jobs:
           p=os.path.join(d,'lz4.h'); s=open(p).read()
           old='#include <stddef.h>   /* size_t */\n#if defined(__cplusplus) || (defined (__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L) /* C99 */)\n#  include <stdint.h>   /* private definitions */\n#endif'
           new='#ifdef __KERNEL__\n#  include <linux/types.h>\n#else\n#  include <stddef.h>\n#  if defined(__cplusplus) || (defined (__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L))\n#    include <stdint.h>\n#  endif\n#endif'
-          assert s.count(old)==1; open(p,'w').write(s.replace(old,new,1))
+          assert s.count(old)==1; s=s.replace(old,new,1)
+          compat='''
+          /* Kernel compatibility sizes for existing in-tree callers. */
+          #define LZ4_STREAMSIZE_U64 ((sizeof(LZ4_stream_t) + sizeof(unsigned long long) - 1) / sizeof(unsigned long long))
+          #define LZ4_STREAMSIZE sizeof(LZ4_stream_t)
+          #define LZ4_STREAMHCSIZE sizeof(LZ4_streamHC_t)
+          #define LZ4_STREAMHCSIZE_SIZET ((sizeof(LZ4_streamHC_t) + sizeof(size_t) - 1) / sizeof(size_t))
+          #define LZ4_STREAMDECODESIZE_U64 ((sizeof(LZ4_streamDecode_t) + sizeof(unsigned long long) - 1) / sizeof(unsigned long long))
+          #define LZ4_STREAMDECODESIZE sizeof(LZ4_streamDecode_t)
+          #define LZ4_MEM_COMPRESS LZ4_STREAMSIZE
+          #define LZ4HC_MEM_COMPRESS LZ4_STREAMHCSIZE
+          '''
+          idx=s.rfind('#endif')
+          assert idx>0; s=s[:idx]+compat+'\\n'+s[idx:]
+          open(p,'w').write(s)
           import shutil; shutil.copyfile(p, os.path.join(root,'include/linux/lz4.h'))
           open(os.path.join(d,'lz4_kern.h'),'w').write('''/* SPDX-License-Identifier: GPL-2.0 */
           #include <linux/slab.h>
