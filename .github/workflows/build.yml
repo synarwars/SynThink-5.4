@@ -1091,8 +1091,18 @@ jobs:
               return 0;
           }
           C
+          # Use a userspace-safe copy of the exact kernel NTSYNC UAPI ABI.
+          mkdir -p "$TEST/userspace-include/linux"
+          python3 - "$ROOT/include/uapi/linux/ntsync.h" "$TEST/userspace-include/linux/ntsync.h" <<'PY'
+          import re, sys
+          src = open(sys.argv[1]).read()
+          src, n = re.subn(r"#include <linux/types.h>", "#include <stdint.h>\\ntypedef uint32_t __u32;\\ntypedef uint64_t __u64;\\ntypedef int64_t __s64;", src)
+          if n != 1: raise SystemExit("NTSYNC UAPI type include anchor missing or ambiguous")
+          if not all(x in src for x in ("struct ntsync_sem_args", "struct ntsync_wait_args", "NTSYNC_IOC_WAIT_ANY")): raise SystemExit("NTSYNC UAPI declarations are incomplete")
+          open(sys.argv[2], "w").write(src)
+          PY
           aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra \
-            -I"$ROOT/include/uapi" "$TEST/ntsync-selftest.c" \
+            -I"$TEST/userspace-include" "$TEST/ntsync-selftest.c" \
             -o "$OUT/ntsync-selftest-arm64"
           file "$OUT/ntsync-selftest-arm64" | tee "$OUT/ntsync-selftest-build.txt"
           sha256sum "$OUT/ntsync-selftest-arm64" >> "$OUT/ntsync-selftest-build.txt"
