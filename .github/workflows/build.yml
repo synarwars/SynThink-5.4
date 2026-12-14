@@ -46,6 +46,54 @@ jobs:
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
 
+      - name: Audit Beryllium stock panel, touchscreen and GPU interconnect source before scheduler patch
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          AUDIT="$RUNNER_TEMP/panel-touch-gpu-audit.txt"
+          python3 - "$ROOT" "$AUDIT" <<'PY'
+          import os, re, sys
+          root, out = sys.argv[1:]
+          def read(rel):
+              p = os.path.join(root, rel)
+              return open(p, errors="replace").read() if os.path.isfile(p) else ""
+          p0 = read("arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
+          common = read("arch/arm64/boot/dts/xiaomi/common/xiaomi-common-sde-display.dtsi")
+          panel = read("arch/arm64/boot/dts/xiaomi/beryllium/display/dsi-panel-tianma-fhd-nt36672a-video.dtsi")
+          nvt = read("drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
+          nvt_k = read("drivers/input/touchscreen/nt36xxx_los/Kconfig")
+          fts_k = read("drivers/input/touchscreen/focaltech_touch_mi/Kconfig")
+          adreno = read("drivers/gpu/msm/adreno.c")
+          gpu_dts = read("arch/arm64/boot/dts/qcom/sdm845-gpu.dtsi")
+          lines = ["SYNTHINK BERYLLIUM PANEL / TOUCH / GPU SOURCE AUDIT", ""]
+          lines.append("=== Stock DSI panel selection ===")
+          lines.append("Tianma NT36672A panel DTS exists: " + str(bool(panel)))
+          lines.append("P0 default panel references Tianma NT36672A: " + str("qcom,dsi-default-panel = <&dsi_tianma_fhd_nt36672a_video>" in p0))
+          lines.append("P0 panel node uses NT36672A supply and reset GPIO: " + str("&dsi_tianma_fhd_nt36672a_video" in p0 and "dsi_nt36672a_panel_pwr_supply" in p0 and "qcom,platform-reset-gpio = <&tlmm 6 0>" in p0))
+          for key in ["qcom,mdss-dsi-panel-width", "qcom,mdss-dsi-panel-height", "qcom,mdss-dsi-panel-framerate", "qcom,mdss-dsi-on-command", "qcom,mdss-dsi-off-command"]:
+              lines.append(f"{key}: {'present' if key in panel else 'MISSING'}")
+          lines.append("Common SDE display includes the Tianma NT36672A panel: " + str("dsi-panel-tianma-fhd-nt36672a-video.dtsi" in common))
+          lines.append("")
+          lines.append("=== NVT / FTS touch drivers ===")
+          lines.append("NVT LOS driver Kconfig enabled by source option: " + str("config TOUCHSCREEN_NT36XXX_MI845" in nvt_k))
+          lines.append("NVT OF table currently matches novatek,NVT-ts: " + str('.compatible = "novatek,NVT-ts",' in nvt))
+          lines.append("NVT OF table currently matches novatek,NVT-ts_mi845: " + str('.compatible = "novatek,NVT-ts_mi845",' in nvt))
+          lines.append("NVT uses Android firmware request path: " + str("request_firmware" in read("drivers/input/touchscreen/nt36xxx_los/nt36xxx_fw_update.c")))
+          fw_names = sorted(set(re.findall(r'"([^"]+\\.fw)"', nvt)))
+          lines.append("NVT firmware names referenced in driver: " + (", ".join(fw_names) or "none found in driver text"))
+          lines.append("FTS MI driver Kconfig exists: " + str("config TOUCHSCREEN_FTS_MI" in fts_k))
+          lines.append("Both touch controller alternatives must remain available; runtime I2C identity and GPIO ownership require device validation.")
+          lines.append("")
+          lines.append("=== GPU interconnect naming ===")
+          lines.append('Adreno requests ICC path "l3_path": ' + str('of_icc_get(&device->pdev->dev, "l3_path")' in adreno))
+          lines.append('SDM845 GPU DTS declares "gpu_icc_path": ' + str('"gpu_icc_path"' in gpu_dts))
+          lines.append('SDM845 GPU DTS declares "l3_path": ' + str('"l3_path"' in gpu_dts))
+          lines.append("A mismatch is recorded for provider/DTS review; no speculative interconnect node is inserted by this audit.")
+          open(out, "w").write("\\n".join(lines) + "\\n")
+          print(open(out).read())
+          PY
+          test -s "$AUDIT"
+
       - name: Apply pinned BORE 5.1.0 scheduler patch for Linux 5.4
         run: |
           set -euxo pipefail
@@ -655,6 +703,7 @@ jobs:
           cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/panel-touch-gpu-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/SHA256.txt" "$OUT/" 2>/dev/null
           {
@@ -662,8 +711,76 @@ jobs:
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
             echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
             echo "Kernel release: 5.4.302-SynThink"
-            echo "Configuration: stock vendor/hydra_defconfig; BORE 5.1.0 applied; performance governor selected; BakaSU manual-hook mode enabled."
-            echo "Maple is not selected: the available Maple source is a legacy elevator and does not implement the blk-mq interface used by UFS storage."
+            if [ -s "$RUNNER_TEMP/bore-patch-audit.txt" ]; then
+              echo "BORE: pinned Linux 5.4 BORE 5.1.0 patch applied and source hooks verified."
+            else
+              echo "BORE: NOT applied/verified; inspect the BORE patch step log. This report does not claim BORE is active."
+            fi
+            if grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ "$ROOT/out/.config" 2>/dev/null; then
+              echo "CPU governor default: performance (verified in final .config)."
+            else
+              echo "CPU governor default: performance NOT verified; inspect final .config."
+            fi
+            if grep -q '^CONFIG_KSU_MANUAL_HOOK=y
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ "$ROOT/out/.config" 2>/dev/null; then
+              echo "Root: BakaSU manual-hook mode enabled in final .config."
+            else
+              echo "Root: BakaSU manual-hook mode NOT verified in final .config."
+            fi
+            echo "Maple is not selected: the available Maple source is a legacy elevator and does not implement the blk-mq interface used by UFS storage; BFQ remains the verified blk-mq scheduler candidate."
             echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
             if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
               echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
