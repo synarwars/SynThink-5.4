@@ -106,7 +106,7 @@ jobs:
             echo "=== Beryllium DTS files ==="
             find arch/arm64/boot/dts -type f | grep -Ei 'beryllium|sdm845' || true
             echo "=== Display and DSI source files (drivers and techpack) ==="
-            find drivers techpack -type f 2>/dev/null | grep -E 'mdss|dsi|panel|drm/msm|sde|kgsl|gpu|smmu|interconnect|power/reset|qpnp|watchdog|spmi' | grep -E '\\.c$|\\.h$|/Kconfig$|/Makefile
+            find drivers techpack -type f 2>/dev/null | grep -E "mdss|dsi|panel|drm/msm|sde|kgsl|gpu|smmu|interconnect|power/reset|qpnp|watchdog|spmi" | grep -E "\\.c$|\\.h$|/Kconfig$|/Makefile$" || true
             echo "=== Relevant DTS bindings and reset/display anchors ==="
             grep -RniE 'dsi-display-primary|dsi-controller|qcom,mdss|qcom,pon|ps_hold|restart|kgsl|gpu' arch/arm64/boot/dts drivers/power/reset drivers/soc/qcom drivers/gpu 2>/dev/null | head -n 12000 || true
             echo "=== Reset and display Kconfig definitions ==="
