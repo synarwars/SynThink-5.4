@@ -297,8 +297,7 @@ jobs:
               brace = text.find("{", start)
               depth = 0
               quote = False
-              escaped = False
-              for i in range(brace, len(text)):
+              escaped = False              for i in range(brace, len(text)):
                   c = text[i]
                   if quote:
                       if escaped:
@@ -521,7 +520,7 @@ jobs:
               pattern = r"(?m)^(\s*)#if 0\n\s*dsi_panel_doubleclick_enable\(" + state + r"\);\n\s*#endif$"
               nvt, count = re.subn(
                   pattern,
-                  "#if defined(CONFIG_DRM_PANEL) && defined(CONFIG_MACH_XIAOMI_SDM845)\n\1dsi_panel_doubleclick_enable(" + state + ");\n\1#endif",
+                  lambda match: "#if defined(CONFIG_DRM_PANEL) && defined(CONFIG_MACH_XIAOMI_SDM845)\n" + match.group(1) + "dsi_panel_doubleclick_enable(" + state + ");\n" + match.group(1) + "#endif",
                   nvt, count=1)
               if count != 1:
                   raise SystemExit("NVT disabled DSI hold call missing: " + state)
@@ -597,8 +596,7 @@ jobs:
           nvt = read("drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
           fts = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c")
           gesture = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_gesture.c")
-          header = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h")
-          checks = {
+          header = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h")          checks = {
               "DSI panel state and exported hook": "bool tddi_doubleclick_flag;" in panel_h and "EXPORT_SYMBOL(dsi_panel_doubleclick_enable);" in panel_c,
               "DSI regulator/reset guards": panel_c.count("!panel->tddi_doubleclick_flag") == 3,
               "NVT panel-hold pair": nvt.count("dsi_panel_doubleclick_enable(true);") == 1 and nvt.count("dsi_panel_doubleclick_enable(false);") == 1,
@@ -897,8 +895,7 @@ jobs:
               """#ifdef CONFIG_KSU_MANUAL_HOOK
           extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode,
                                           int *__unused_flags);
-          ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
-          #endif
+          ksu_handle_faccessat(&dfd, &filename, &mode, NULL);          #endif
           \tres = user_path_at(dfd, filename, lookup_flags, &path);""")
           add_once("fs/stat.c",
               "error = user_path_at(dfd, filename, lookup_flags, &path);",
