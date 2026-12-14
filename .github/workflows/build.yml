@@ -353,11 +353,11 @@ jobs:
               node = ds[begin:finish]
               if node.count('compatible = "' + compatible + '";') != 1:
                   raise SystemExit("Unexpected compatible in " + node_name)
-              node = node.replace('\\n\\t\\tstatus = "disabled";', "")
-              node = node.replace('\\n\\tstatus = "disabled";', "")
+              node = node.replace('\n\t\tstatus = "disabled";', "")
+              node = node.replace('\n\tstatus = "disabled";', "")
               enabled = (node_name == ("novatek@62" if variant == "NVT" else "focaltech@38"))
               if not enabled and 'status = "disabled";' not in node:
-                  node = node[:-1] + '\\n\\t\\tstatus = "disabled";\\n\\t}'
+                  node = node[:-1] + '\n\t\tstatus = "disabled";\n\t}'
               if enabled and 'status = "disabled";' in node:
                   raise SystemExit("Selected panel node remains disabled: " + node_name)
               ds = ds[:begin] + node + ds[finish:]
