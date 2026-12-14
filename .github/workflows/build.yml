@@ -442,6 +442,38 @@ jobs:
           print("\\n".join(report))
           PY
 
+      - name: Capture raw NVT gesture packets before protocol mapping
+        if: env.PANEL_VARIANT == 'NVT'
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          python3 - "$ROOT" "$RUNNER_TEMP" <<'PY'
+          import os, re, sys
+          root, tmp = sys.argv[1:]
+          path = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
+          s = open(path).read()
+          # Capture the raw bytes at the existing suspended-IRQ decode call.
+          # This is intentionally diagnostic: no gesture ID is reinterpreted.
+          pattern = r'(?m)^(\s*)nvt_ts_wakeup_gesture_report\(input_id,\s*point_data\);'
+          matches = list(re.finditer(pattern, s))
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one NVT suspended gesture decode call; found " + str(len(matches)))
+          indent = matches[0].group(1)
+          log = (
+              indent + 'NVT_LOG("SYNTHINK_DT2W_RAW id=%u bytes=%02x,%02x,%02x,%02x,%02x,%02x,%02x,%02x\\n", '
+              'input_id, point_data[0], point_data[1], point_data[2], point_data[3], '
+              'point_data[4], point_data[5], point_data[6], point_data[7]);\\n'
+          )
+          s = s[:matches[0].start()] + log + matches[0].group(0) + s[matches[0].end():]
+          if s.count("SYNTHINK_DT2W_RAW") != 1:
+              raise SystemExit("Raw NVT packet diagnostic insertion verification failed")
+          open(path, "w").write(s)
+          with open(os.path.join(tmp, "dt2w-raw-capture.txt"), "w") as f:
+              f.write("Inserted one bounded 8-byte raw packet log immediately before NVT gesture decode.\\n")
+              f.write("No gesture IDs are aliased or modified. Device-side capture is required to map ID 31 safely.\\n")
+          print("Inserted raw NVT packet capture at the suspended gesture decode point.")
+          PY
+
       - name: Restore Beryllium panel ESD error-flag IRQ recovery
         run: |
           set -euxo pipefail
