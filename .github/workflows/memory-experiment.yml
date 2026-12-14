@@ -158,7 +158,13 @@ jobs:
             echo "APPLY SIMPLE LMK: $commit $subject" | tee -a "$REPORT"
             git -C "$RUNNER_TEMP/simple_lmk" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/simple-lmk.patch"
             if ! git am --keep-cr "$RUNNER_TEMP/simple-lmk.patch" >> "$REPORT" 2>&1; then
-              echo "PATCH CONFLICT: Simple LMK commit $commit ($subject)" | tee -a "$REPORT"
+              echo "PATCH FAILURE: Simple LMK commit $commit ($subject)" | tee -a "$REPORT"
+              echo "=== Exact git-am diagnostics ===" | tee -a "$REPORT"
+              cat "$REPORT"
+              echo "=== git status ==="
+              git status --short
+              echo "=== failed patch paths ==="
+              grep -E '^(diff --git|--- a/|\+\+\+ b/)' "$RUNNER_TEMP/simple-lmk.patch" | head -120 || true
               git am --abort || true
               exit 1
             fi
@@ -172,7 +178,13 @@ jobs:
             echo "APPLY MGLRU: $commit $subject" | tee -a "$REPORT"
             git -C "$RUNNER_TEMP/android-common" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/mglru.patch"
             if ! git am --keep-cr "$RUNNER_TEMP/mglru.patch" >> "$REPORT" 2>&1; then
-              echo "PATCH CONFLICT: MGLRU commit $commit ($subject)" | tee -a "$REPORT"
+              echo "PATCH FAILURE: MGLRU commit $commit ($subject)" | tee -a "$REPORT"
+              echo "=== Exact git-am diagnostics ===" | tee -a "$REPORT"
+              cat "$REPORT"
+              echo "=== git status ==="
+              git status --short
+              echo "=== failed patch paths ==="
+              grep -E '^(diff --git|--- a/|\+\+\+ b/)' "$RUNNER_TEMP/mglru.patch" | head -120 || true
               git am --abort || true
               exit 1
             fi
