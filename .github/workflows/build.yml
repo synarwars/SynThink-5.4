@@ -760,6 +760,21 @@ jobs:
           assert idx>0; s=s[:idx]+compat+chr(10)+s[idx:]
           open(p,'w').write(s)
           import shutil; shutil.copyfile(p, os.path.join(root,'include/linux/lz4.h'))
+          # Keep Linux 5.4's workspace-taking API while using upstream LZ4 internals.
+          kp=os.path.join(root,'include/linux/lz4.h')
+          ks=open(kp).read()
+          compat_api='''
+          /* Linux 5.4 callers pass an externally allocated compression workspace. */
+          #ifndef LZ4_MEM_COMPRESS
+          #define LZ4_MEM_COMPRESS 16416
+          #endif
+          #define LZ4_compress_default(src,dst,srcSize,dstCap,wrkmem) \\
+              LZ4_compress_fast_extState((wrkmem),(src),(dst),(srcSize),(dstCap),1)
+          #define LZ4_compress_fast(src,dst,srcSize,dstCap,accel,wrkmem) \\
+              LZ4_compress_fast_extState((wrkmem),(src),(dst),(srcSize),(dstCap),(accel))
+          '''
+          ks += '\\n' + compat_api + '\\n'
+          open(kp,'w').write(ks)
           open(os.path.join(d,'lz4_kern.h'),'w').write('''/* SPDX-License-Identifier: GPL-2.0 */
           #include <linux/slab.h>
           #include <linux/string.h>
@@ -775,7 +790,7 @@ jobs:
           void *LZ4_malloc(size_t n) { return kmalloc(n, GFP_KERNEL); }
           void *LZ4_calloc(size_t n, size_t s) { return kcalloc(n, s, GFP_KERNEL); }
           void LZ4_free(void *p) { kfree(p); }
-          EXPORT_SYMBOL(LZ4_compress_fast);
+          EXPORT_SYMBOL(LZ4_compress_fast_extState);
           EXPORT_SYMBOL(LZ4_compress_default);
           EXPORT_SYMBOL(LZ4_compress_destSize);
           EXPORT_SYMBOL(LZ4_loadDict);
@@ -791,7 +806,7 @@ jobs:
           EXPORT_SYMBOL(LZ4_decompress_fast_usingDict);
           ''')
           open(os.path.join(d,'Makefile'),'w').write('''# SPDX-License-Identifier: GPL-2.0-only
-          ccflags-y += -O3 -DLZ4_FREESTANDING=1 -DLZ4_USER_MEMORY_FUNCTIONS=1 -DLZ4_FAST_DEC_LOOP=1
+          ccflags-y += -O3 -DLZ4_FREESTANDING=1 -DLZ4_USER_MEMORY_FUNCTIONS=1 -DLZ4_FAST_DEC_LOOP=1 -DLZ4_STATIC_LINKING_ONLY
           obj-y += lz4.o lz4_kern.o
           ''')
           print('Installed upstream LZ4 1.11.1 plus in-place and kernel-compatibility fixes.')
