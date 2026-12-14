@@ -53,3 +53,9 @@ No experiment may be merged into Main Build without separate validation and user
 - MGLRU, toolchain, configuration, compilation, and ZIP packaging were skipped; no flashable ZIP was produced.
 - The previous failure handler redirected git-am stderr to a report but did not print that report before exiting, hiding the exact cause.
 - Both Simple LMK and MGLRU failure handlers now print diagnostics, working-tree status, and affected patch paths into Action logs and diagnostics. Next run gathers evidence before source changes.
+
+
+### Patch application correction — 2026-12-14
+- Run #10 confirmed the first Simple LMK patch conflicts in `drivers/android/Kconfig`, `drivers/android/Makefile`, and `kernel/fork.c`; upstream source patch contexts do not match the Main-derived source snapshot.
+- Replaced `git am` with GNU `patch --fuzz=5` for Simple LMK and MGLRU, while rejecting any `.rej` files and running `git diff --check` after every patch. This tests context-tolerant application without silently accepting partial patches.
+- New run must confirm whether the full series applies; if it fails, use the precise reject files to hand-port the affected hunks. No kernel build or ZIP is claimed yet.
