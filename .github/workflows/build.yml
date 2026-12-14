@@ -2,6 +2,15 @@ name: SynThink 5.4 Beryllium reference-matched build
 
 on:
   workflow_dispatch:
+    inputs:
+      panel_variant:
+        description: 'Physical touchscreen controller fitted to the target device'
+        required: true
+        type: choice
+        options:
+          - NVT
+          - FTS
+        default: NVT
   push:
     branches: [main, fix/hydra-stock-display-baseline]
     paths:
@@ -20,6 +29,7 @@ jobs:
     timeout-minutes: 180
     env:
       SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+      PANEL_VARIANT: ${{ inputs.panel_variant || 'NVT' }}
       NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
       NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
       BAKASU_COMMIT: ee6f4c6d95aceb355856382e933b796e32df47d1
@@ -301,27 +311,60 @@ jobs:
           dts = os.path.join(root, "arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
           driver = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
           ds = open(dts).read()
-          # Keep both panel alternatives declared. Only the controller physically
-          # present on a handset should pass its I2C identity check and claim GPIO.
-          # Disabling FTS globally breaks the known FTS-panel tester.
-          start = ds.find("\tfocaltech@38 {")
-          if start < 0:
-              raise SystemExit("Focaltech node anchor missing")
-          end = ds.find("\n\t};", start)
-          if end < 0:
-              raise SystemExit("Focaltech node terminator missing")
-          node = ds[start:end]
-          node = node.replace('\n\t\tstatus = "disabled";', '')
-          if node.count('compatible = "focaltech,focal";') != 1:
-              raise SystemExit("Expected exactly one FTS compatible in focaltech node")
-          if 'status = "disabled";' in node:
-              raise SystemExit("FTS remains disabled; refusing to build")
-          ds = ds[:start] + node + ds[end:]
-          if ds.count('compatible = "novatek,NVT-ts";') != 1:
-              raise SystemExit("Expected exactly one NVT node in Beryllium P0 DTS")
-          if 'focaltech@38 {\n\t\tcompatible = "focaltech,focal";\n\t\tstatus = "disabled";' in ds:
-              raise SystemExit("FTS disable assertion failed")
+          # Select exactly one physical touchscreen controller for this build.
+          # The NVT and FTS nodes share IRQ/reset GPIOs on Beryllium; enabling both
+          # causes the second probe to contend for GPIO ownership.
+          variant = os.environ.get("PANEL_VARIANT", "NVT").upper()
+          if variant not in ("NVT", "FTS"):
+              raise SystemExit("PANEL_VARIANT must be NVT or FTS")
+          def node_bounds(text, node_name):
+              marker = node_name + " {"
+              start = text.find(marker)
+              if start < 0 or text.find(marker, start + 1) >= 0:
+                  raise SystemExit("Missing or duplicate DTS node: " + node_name)
+              brace = text.find("{", start)
+              depth = 0
+              quote = False
+              escaped = False
+              for i in range(brace, len(text)):
+                  c = text[i]
+                  if quote:
+                      if escaped:
+                          escaped = False
+                      elif c == "\\\\":
+                          escaped = True
+                      elif c == '"':
+                          quote = False
+                      continue
+                  if c == '"':
+                      quote = True
+                  elif c == "{":
+                      depth += 1
+                  elif c == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return start, i + 1
+              raise SystemExit("Unclosed DTS node: " + node_name)
+          for node_name, compatible in (
+              ("novatek@62", "novatek,NVT-ts"),
+              ("focaltech@38", "focaltech,focal"),
+          ):
+              begin, finish = node_bounds(ds, node_name)
+              node = ds[begin:finish]
+              if node.count('compatible = "' + compatible + '";') != 1:
+                  raise SystemExit("Unexpected compatible in " + node_name)
+              node = node.replace('\\n\\t\\tstatus = "disabled";', "")
+              node = node.replace('\\n\\tstatus = "disabled";', "")
+              enabled = (node_name == ("novatek@62" if variant == "NVT" else "focaltech@38"))
+              if not enabled and 'status = "disabled";' not in node:
+                  node = node[:-1] + '\\n\\t\\tstatus = "disabled";\\n\\t}'
+              if enabled and 'status = "disabled";' in node:
+                  raise SystemExit("Selected panel node remains disabled: " + node_name)
+              ds = ds[:begin] + node + ds[finish:]
+          if ds.count('compatible = "novatek,NVT-ts";') != 1 or ds.count('compatible = "focaltech,focal";') != 1:
+              raise SystemExit("Touchscreen DTS alternatives are missing or duplicated")
           open(dts, "w").write(ds)
+          print("Selected physical touchscreen variant: " + variant + "; the other controller is disabled to prevent shared GPIO contention.")
 
           s = open(driver).read()
           # The previous patch balanced enable_irq_wake/disable_irq_wake but
