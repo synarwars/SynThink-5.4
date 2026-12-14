@@ -1,0 +1,253 @@
+name: SynThink 5.4 memory experiment build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/5.4]
+    paths:
+      - ".github/workflows/memory-experiment-build.yml"
+      - "experiments/memory/**"
+
+permissions:
+  contents: read
+
+jobs:
+  memory-build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    env:
+      SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+      NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
+      NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
+      LOCALVERSION: -SynThink
+    steps:
+      - name: Install build dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ca-certificates cpio flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git libssl-dev make pahole python3 rsync unzip wget zstd zip
+
+      - name: Download and verify exact SynThink 5.4.302 source
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+          unzip -t "$RUNNER_TEMP/source.zip" >/dev/null
+          echo "SOURCE_SHA256=$(sha256sum "$RUNNER_TEMP/source.zip" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/source"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/source"
+          test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
+          test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
+
+      - name: Attempt upstream Simple LMK and Android Common MGLRU integration
+        id: integrate
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          REPORT="$RUNNER_TEMP/memory-integration-report.txt"
+          : > "$REPORT"
+          cd "$ROOT"
+          git init
+          git config user.name "SynThink Experiment CI"
+          git config user.email "ci@synthink.invalid"
+          git add -A
+          git commit -m "baseline: SynThink 5.4.302 source archive"
+          DEF=arch/arm64/configs/vendor/hydra_defconfig
+          echo "=== BASELINE CONFIG ===" | tee -a "$REPORT"
+          grep -nE '^CONFIG_(ANDROID_LOW_MEMORY_KILLER|MEMCG|MEMCG_SWAP|PSI|ZRAM)=' "$DEF" | tee -a "$REPORT" || true
+
+          echo "=== SIMPLE LMK linux-5.4 PATCH SERIES ===" | tee -a "$REPORT"
+          git clone --filter=blob:none --single-branch --branch linux-5.4 https://github.com/kerneltoast/simple_lmk.git "$RUNNER_TEMP/simple_lmk"
+          git -C "$RUNNER_TEMP/simple_lmk" log --reverse --format='%H%x09%s' --all --grep='simple[_ -]lmk\|Simple LMK\|low memory killer' > "$RUNNER_TEMP/simple-lmk-commits.txt"
+          cat "$RUNNER_TEMP/simple-lmk-commits.txt" | tee -a "$REPORT"
+          if [ ! -s "$RUNNER_TEMP/simple-lmk-commits.txt" ]; then
+            echo "No Simple LMK commits matched; refusing to pretend a driver-only copy is complete." | tee -a "$REPORT"
+            exit 1
+          fi
+          while read -r commit subject; do
+            [ -n "$commit" ] || continue
+            echo "APPLY SIMPLE LMK: $commit $subject" | tee -a "$REPORT"
+            git -C "$RUNNER_TEMP/simple_lmk" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/simple-lmk.patch"
+            if ! git am --keep-cr "$RUNNER_TEMP/simple-lmk.patch" >> "$REPORT" 2>&1; then
+              echo "PATCH CONFLICT: Simple LMK commit $commit" | tee -a "$REPORT"
+              git am --abort || true
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/simple-lmk-commits.txt"
+
+          echo "=== ANDROID COMMON android12-5.4 MGLRU PATCH SERIES ===" | tee -a "$REPORT"
+          git clone --filter=blob:none --single-branch --branch android12-5.4 https://android.googlesource.com/kernel/common.git "$RUNNER_TEMP/android-common"
+          git -C "$RUNNER_TEMP/android-common" log --reverse --format='%H%x09%s' --all --grep='[Mm]ulti-gen LRU\|MGLRU' -- mm include/linux > "$RUNNER_TEMP/mglru-commits.txt"
+          cat "$RUNNER_TEMP/mglru-commits.txt" | tee -a "$REPORT"
+          if [ ! -s "$RUNNER_TEMP/mglru-commits.txt" ]; then
+            echo "No MGLRU patch commits found on android12-5.4; do not enable LRU_GEN." | tee -a "$REPORT"
+            exit 1
+          fi
+          while read -r commit subject; do
+            [ -n "$commit" ] || continue
+            echo "APPLY MGLRU: $commit $subject" | tee -a "$REPORT"
+            git -C "$RUNNER_TEMP/android-common" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/mglru.patch"
+            if ! git am --keep-cr "$RUNNER_TEMP/mglru.patch" >> "$REPORT" 2>&1; then
+              echo "PATCH CONFLICT: MGLRU commit $commit" | tee -a "$REPORT"
+              git am --abort || true
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/mglru-commits.txt"
+
+          echo "=== SIMPLE LMK CONFIGURATION ADAPTATION ===" | tee -a "$REPORT"
+          python3 - "$ROOT" <<'PY'
+          import os, re, sys
+          root = sys.argv[1]
+          kp = os.path.join(root, "drivers/android/Kconfig")
+          mp = os.path.join(root, "drivers/android/Makefile")
+          s = open(kp).read()
+          if "config ANDROID_SIMPLE_LMK" not in s:
+              raise SystemExit("ANDROID_SIMPLE_LMK Kconfig entry absent after patch application")
+          s2, n = re.subn(
+              r"(config ANDROID_SIMPLE_LMK\n\s*bool[^\n]*\n\s*depends on )!ANDROID_LOW_MEMORY_KILLER && !MEMCG && !PSI",
+              r"\1!ANDROID_LOW_MEMORY_KILLER", s, count=1)
+          if n != 1:
+              raise SystemExit("Could not adapt upstream !MEMCG/!PSI gate without ambiguity")
+          open(kp, "w").write(s2)
+          m = open(mp).read()
+          if "obj-$(CONFIG_ANDROID_SIMPLE_LMK)" not in m:
+              m += "\nobj-$(CONFIG_ANDROID_SIMPLE_LMK) += simple_lmk.o\n"
+          open(mp, "w").write(m)
+          print("Compatibility attempt: keep Android lowmemorykiller mutual exclusion; allow MEMCG/PSI for compile testing.")
+          PY
+          test -s drivers/android/simple_lmk.c
+          grep -Rqs 'LRU_GEN' mm/Kconfig
+          grep -Rqs 'lru_gen' mm include/linux
+          echo "Simple LMK and MGLRU source assertions passed." | tee -a "$REPORT"
+          echo "No MEMCG, MEMCG_SWAP, PSI, ZRAM or swap setting was disabled." | tee -a "$REPORT"
+          git status --short | tee -a "$REPORT"
+          git diff --stat HEAD | tee -a "$REPORT"
+
+      - name: Download and verify Neutron Clang toolchain
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "$NEUTRON_URL" -o "$RUNNER_TEMP/neutron-clang.tar.zst"
+          echo "$NEUTRON_SHA256  $RUNNER_TEMP/neutron-clang.tar.zst" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/toolchains/neutron-clang"
+          tar -I zstd -xf "$RUNNER_TEMP/neutron-clang.tar.zst" -C "$RUNNER_TEMP/toolchains/neutron-clang"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          clang --version | tee "$RUNNER_TEMP/toolchain-version.txt"
+          ld.lld --version | tee -a "$RUNNER_TEMP/toolchain-version.txt"
+          grep -q '23.0.0git' "$RUNNER_TEMP/toolchain-version.txt"
+          grep -q 'c437052c0a473ebf4880947b1c70e0745acd1ee6' "$RUNNER_TEMP/toolchain-version.txt"
+
+      - name: Configure memory experiment while preserving Android memory baseline
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          cd "$ROOT"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          mkdir -p out
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" vendor/hydra_defconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
+          scripts/config --file out/.config --enable ANDROID --enable ANDROID_SIMPLE_LMK
+          scripts/config --file out/.config --set-val ANDROID_SIMPLE_LMK_MINFREE 128
+          scripts/config --file out/.config --set-val ANDROID_SIMPLE_LMK_TIMEOUT_MSEC 200
+          scripts/config --file out/.config --enable LRU_GEN --enable LRU_GEN_ENABLED
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" olddefconfig 2>&1 | tee -a "$RUNNER_TEMP/configure.log"
+          grep -q '^CONFIG_ANDROID_SIMPLE_LMK=y$' out/.config
+          grep -q '^CONFIG_LRU_GEN=y$' out/.config
+          grep -q '^CONFIG_LRU_GEN_ENABLED=y$' out/.config
+          grep -q '^CONFIG_MEMCG=y$' out/.config
+          grep -q '^CONFIG_MEMCG_SWAP=y$' out/.config
+          grep -q '^CONFIG_PSI=y$' out/.config
+          grep -q '^CONFIG_ZRAM=y$' out/.config
+          grep -E '^(CONFIG_ANDROID_SIMPLE_LMK|CONFIG_ANDROID_SIMPLE_LMK_MINFREE|CONFIG_ANDROID_SIMPLE_LMK_TIMEOUT_MSEC|CONFIG_LRU_GEN|CONFIG_LRU_GEN_ENABLED|CONFIG_MEMCG|CONFIG_MEMCG_SWAP|CONFIG_PSI|CONFIG_ZRAM)=' out/.config | tee "$RUNNER_TEMP/memory-config-summary.txt"
+
+      - name: Compile kernel and Beryllium DTBs
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          cd "$ROOT"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          set +e
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j2 Image.gz-dtb dtbs > "$RUNNER_TEMP/build.log" 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            grep -n -B 10 -A 8 -m 20 'error: \|fatal error: \|undefined reference\|No rule to make target' "$RUNNER_TEMP/build.log" >&2 || true
+            tail -n 200 "$RUNNER_TEMP/build.log" >&2
+            exit "$rc"
+          fi
+          test -s out/arch/arm64/boot/Image.gz-dtb
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          tail -n 80 "$RUNNER_TEMP/build.log"
+
+      - name: Package experimental flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-memory-output"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 Memory Experiment - POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 Memory Experiment
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; }
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          cp "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4-Memory-Experiment-Beryllium.zip" >/dev/null || unzip -t "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" >/dev/null
+          sha256sum "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" > "$OUT/FLASHABLE-ZIP-SHA256.txt"
+
+      - name: Collect diagnostics and upload experiment outputs
+        if: always()
+        run: |
+          set +e
+          OUT="$RUNNER_TEMP/synthink-memory-output"
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          mkdir -p "$OUT"
+          cp "$RUNNER_TEMP/memory-integration-report.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/memory-config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Build success is not proof of device boot or runtime activation."
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload experiment diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Memory-Experiment-Diagnostics
+          path: ${{ runner.temp }}/synthink-memory-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload experimental flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Memory-Experiment-FLASHABLE
+          path: ${{ runner.temp }}/synthink-memory-output/SynThink-5.4.302-Memory-Experiment-Beryllium.zip
+          if-no-files-found: error
+          retention-days: 14
