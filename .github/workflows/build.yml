@@ -712,6 +712,10 @@ jobs:
           # Adapt lockdep helpers introduced after this Linux 5.4 baseline.
           np = os.path.join(root, "drivers/misc/ntsync.c")
           ns = open(np).read()
+          import re
+          ns, n = re.subn(r"#define ntsync_assert_held\\(obj\\).*?(?=\\n\\n)", "#define ntsync_assert_held(obj) do { } while (0)", ns, count=1, flags=re.S)
+          if n != 1:
+              raise SystemExit("NTSYNC held assertion not found; refusing blind compatibility patch")
           include_anchor = "#include <linux/spinlock.h>"
           compat_headers = """#include <linux/lockdep.h>
           #ifndef LOCK_STATE_NOT_HELD
@@ -757,6 +761,21 @@ jobs:
           import os, sys
           root=sys.argv[1]; d=os.path.join(root,'lib/lz4')
           p=os.path.join(d,'lz4.c'); s=open(p).read()
+          # Avoid conflicting Clang stdint typedefs in the Linux kernel build.
+          stdint_line = "# include <stdint.h>"
+          kernel_stdint = """# ifdef __KERNEL__
+          #  include <linux/types.h>
+          #  define uint16_t u16
+          #  define uint32_t u32
+          #  define int32_t s32
+          #  define uint64_t u64
+          #  define uintptr_t unsigned long
+          # else
+          #  include <stdint.h>
+          # endif"""
+          if s.count(stdint_line) != 1:
+              raise SystemExit("LZ4 stdint include anchor missing or ambiguous")
+          s=s.replace(stdint_line,kernel_stdint,1)
           assert s.count('#include "lz4.h"')==1 and s.count('#include <limits.h>')==1
           s=s.replace('#include "lz4.h"','#include "lz4_kern.h"\n#include "lz4.h"',1).replace('#include <limits.h>','#include <linux/limits.h>',1)
           open(p,'w').write(s)
