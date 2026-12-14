@@ -172,29 +172,40 @@ jobs:
             git add -A
             git -c user.name="SynThink Experiment CI" -c user.email="ci@synthink.invalid" commit -m "$subject"
           done < "$RUNNER_TEMP/simple-lmk-commits.txt"
-          git clone --filter=blob:none --single-branch --branch android12-5.4 https://android.googlesource.com/kernel/common.git "$RUNNER_TEMP/android-common"
-          git -C "$RUNNER_TEMP/android-common" log --reverse --format='%H%x09%s' --all --grep='[Mm]ulti-gen LRU\|MGLRU' -- mm include/linux > "$RUNNER_TEMP/mglru-commits.txt"
-          cat "$RUNNER_TEMP/mglru-commits.txt" | tee -a "$REPORT"
-          test -s "$RUNNER_TEMP/mglru-commits.txt"
-          while IFS="$(printf '\t')" read -r commit subject; do
-            [ -n "$commit" ] || continue
-            echo "APPLY MGLRU: $commit $subject" | tee -a "$REPORT"
-            git -C "$RUNNER_TEMP/android-common" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/mglru.patch"
+          # Android Common 5.4 does not carry the MGLRU implementation.
+          # Use a page-based Linux 5.4 port and its explicit memcg/arm64 fixes.
+          # Source: Madara273/Sakura.MTX-OP9-Pro, pinned commits; compile-tested below
+          # against the exact SynThink 5.4.302 source rather than assuming portability.
+          MGLRU_URL=https://github.com/Madara273/Sakura.MTX-OP9-Pro.git
+          git init "$RUNNER_TEMP/mglru-port"
+          git -C "$RUNNER_TEMP/mglru-port" config user.name "SynThink Experiment CI"
+          git -C "$RUNNER_TEMP/mglru-port" config user.email "ci@synthink.invalid"
+          for commit in \
+            adb0b97783850c50f53cc6902e31e9cbb084d188 \
+            2c82a999547bd15792cce6a1ddd1bdd7de421cec \
+            f554652c66fc7a404722a6e8ad9999d032f41406; do
+            echo "FETCH MGLRU PORT COMMIT: $commit" | tee -a "$REPORT"
+            git -C "$RUNNER_TEMP/mglru-port" fetch --no-tags --depth=2 "$MGLRU_URL" "$commit"
+            git -C "$RUNNER_TEMP/mglru-port" format-patch -1 --stdout FETCH_HEAD > "$RUNNER_TEMP/mglru.patch"
             if ! patch --batch --forward --fuzz=5 -p1 < "$RUNNER_TEMP/mglru.patch" >> "$REPORT" 2>&1; then
-              echo "PATCH FAILURE: MGLRU commit $commit ($subject)" | tee -a "$REPORT"
+              echo "PATCH FAILURE: MGLRU port commit $commit" | tee -a "$REPORT"
               find . -name "*.rej" -type f -print | tee -a "$REPORT"
               git status --short | tee -a "$REPORT"
               exit 1
             fi
             if find . -name "*.rej" -type f -print -quit | grep -q .; then
-              echo "PATCH PARTIAL: MGLRU reject files remain for $commit ($subject)" | tee -a "$REPORT"
+              echo "PATCH PARTIAL: MGLRU port commit $commit left reject files" | tee -a "$REPORT"
               find . -name "*.rej" -type f -print | tee -a "$REPORT"
               exit 1
             fi
             git diff --check
             git add -A
-            git -c user.name="SynThink Experiment CI" -c user.email="ci@synthink.invalid" commit -m "$subject"
-          done < "$RUNNER_TEMP/mglru-commits.txt"
+            git -c user.name="SynThink Experiment CI" -c user.email="ci@synthink.invalid" commit -m "MGLRU 5.4 backport: $commit"
+            echo "APPLIED MGLRU PORT COMMIT: $commit" | tee -a "$REPORT"
+          done
+          grep -R -n "config LRU_GEN" mm/Kconfig
+          grep -R -n "lru_gen" mm/vmscan.c mm/Kconfig include/linux/mmzone.h
+          echo "MGLRU port, memcg compatibility adjustment, and ARM64 folded-P4D support applied." | tee -a "$REPORT"
           python3 - "$ROOT" <<'PY'
           import os, re, sys
           root=sys.argv[1]
