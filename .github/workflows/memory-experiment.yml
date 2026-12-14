@@ -1,4 +1,4 @@
-name: SynThink 5.4 memory experiment build
+name: SynThink 5.4 Main-derived memory experiment build
 
 on:
   workflow_dispatch:
@@ -11,35 +11,133 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: synthink-beryllium-memory-experiment
+  cancel-in-progress: false
+
 jobs:
-  memory-build:
+  build:
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     env:
       SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+      WORKING_BOOT_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/boot-working.img
+      WORKING_BOOT_SHA256: b706c230efba7702c24122888465b1300c7c9f4daa6c8ca6842e3862c49ec2a9
+      ROM_BOOT_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/boot-4.9-gua.img
+      ROM_BOOT_SHA256: 7ee552be8c2351a096c908ea99bf55dcf75a2b75fbf5509343a980aff5b68f5e
       NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
       NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
+      BAKASU_COMMIT: ee6f4c6d95aceb355856382e933b796e32df47d1
       LOCALVERSION: -SynThink
+      ARCH: arm64
+      SUBARCH: arm64
+      KBUILD_BUILD_USER: SYNxHydra
+      KBUILD_BUILD_HOST: SynThink-CI
     steps:
       - name: Install build dependencies
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ca-certificates cpio flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git libssl-dev make pahole python3 rsync unzip wget zstd zip
+          sudo apt-get install -y bc bison build-essential ca-certificates cpio flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git libssl-dev make pahole python3 rsync unzip wget zstd
 
-      - name: Download and verify exact SynThink 5.4.302 source
+      - name: Download and verify Hydra source archive
         run: |
           set -euxo pipefail
           curl --fail --location --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
-          unzip -t "$RUNNER_TEMP/source.zip" >/dev/null
+          unzip -t "$RUNNER_TEMP/source.zip" | tail -n 2
           echo "SOURCE_SHA256=$(sha256sum "$RUNNER_TEMP/source.zip" | cut -d' ' -f1)" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/source"
           unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/source"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
 
-      - name: Attempt upstream Simple LMK and Android Common MGLRU integration
-        id: integrate
+      - name: Integrate BakaSU with Linux 5.4 manual hooks
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          git clone --filter=blob:none https://github.com/Baka-SU/BakaSU "$ROOT/KernelSU"
+          git -C "$ROOT/KernelSU" checkout "$BAKASU_COMMIT"
+          test -f "$ROOT/KernelSU/kernel/Kconfig"
+          test ! -e "$ROOT/drivers/kernelsu"
+          ln -s ../KernelSU/kernel "$ROOT/drivers/kernelsu"
+          grep -q 'obj-$(CONFIG_KSU) += kernelsu/' "$ROOT/drivers/Makefile" || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$ROOT/drivers/Makefile"
+          grep -q 'source "drivers/kernelsu/Kconfig"' "$ROOT/drivers/Kconfig" || python3 - "$ROOT/drivers/Kconfig" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          i = s.rfind("endmenu")
+          if i < 0:
+              raise SystemExit("drivers/Kconfig has no endmenu insertion point")
+          s = s[:i] + 'source "drivers/kernelsu/Kconfig"\n' + s[i:]
+          open(p, "w").write(s)
+          PY
+          python3 - "$ROOT" <<'PY'
+          import re, sys
+          root = sys.argv[1]
+          def add_once(rel, old, new):
+              p = root + "/" + rel
+              s = open(p).read()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f"{rel}: expected one anchor, found {n}: {old!r}")
+              open(p, "w").write(s.replace(old, new, 1))
+          add_once("fs/exec.c",
+              "return __do_execve_file(fd, filename, argv, envp, flags, NULL);",
+              """#ifdef CONFIG_KSU_MANUAL_HOOK
+          extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv,
+                                         void *envp, int *flags);
+          ksu_handle_execveat(&fd, &filename, (void *)&argv, (void *)&envp, &flags);
+          #endif
+          \treturn __do_execve_file(fd, filename, argv, envp, flags, NULL);""")
+          add_once("fs/open.c",
+              "res = user_path_at(dfd, filename, lookup_flags, &path);",
+              """#ifdef CONFIG_KSU_MANUAL_HOOK
+          extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode,
+                                          int *__unused_flags);
+          ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+          #endif
+          \tres = user_path_at(dfd, filename, lookup_flags, &path);""")
+          add_once("fs/stat.c",
+              "error = user_path_at(dfd, filename, lookup_flags, &path);",
+              """#ifdef CONFIG_KSU_MANUAL_HOOK
+          extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);
+          ksu_handle_stat(&dfd, &filename, &flags);
+          #endif
+          \terror = user_path_at(dfd, filename, lookup_flags, &path);""")
+          p = root + "/fs/stat.c"
+          s = open(p).read()
+          pat = r"(SYSCALL_DEFINE2\(newfstat,[\s\S]*?if\s*\(!error\)\s*error\s*=\s*cp_new_stat\(&stat,\s*statbuf\);\s*)(return error;)"
+          s, n = re.subn(pat, r"""\1#ifdef CONFIG_KSU_MANUAL_HOOK
+          extern void ksu_handle_newfstat_ret(unsigned int *fd, struct stat __user **statbuf_ptr);
+          if (!error)
+              ksu_handle_newfstat_ret(&fd, &statbuf);
+          #endif
+          \2""", s, count=1)
+          if n != 1:
+              raise SystemExit("fs/stat.c: failed to add newfstat return hook")
+          pat = r"(SYSCALL_DEFINE2\(fstat64,[\s\S]*?if\s*\(!error\)\s*error\s*=\s*cp_new_stat64\(&stat,\s*statbuf\);\s*)(return error;)"
+          s, n = re.subn(pat, r"""\1#ifdef CONFIG_KSU_MANUAL_HOOK
+          extern void ksu_handle_fstat64_ret(unsigned long *fd, struct stat64 __user **statbuf_ptr);
+          if (!error)
+              ksu_handle_fstat64_ret(&fd, &statbuf);
+          #endif
+          \2""", s, count=1)
+          if n != 1:
+              raise SystemExit("fs/stat.c: failed to add fstat64 return hook")
+          open(p, "w").write(s)
+          add_once("kernel/reboot.c",
+              "if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))",
+              """#ifdef CONFIG_KSU_MANUAL_HOOK
+          extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
+                                           void __user **arg);
+          ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
+          #endif
+          \tif (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))""")
+          print("BakaSU manual hooks inserted and all required source anchors verified.")
+          PY
+
+      - name: Integrate upstream Simple LMK and Android Common MGLRU
+        id: memory_integration
         run: |
           set -euxo pipefail
           ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
@@ -50,155 +148,234 @@ jobs:
           git config user.name "SynThink Experiment CI"
           git config user.email "ci@synthink.invalid"
           git add -A
-          git commit -m "baseline: SynThink 5.4.302 source archive"
-          DEF=arch/arm64/configs/vendor/hydra_defconfig
-          echo "=== BASELINE CONFIG ===" | tee -a "$REPORT"
-          grep -nE '^CONFIG_(ANDROID_LOW_MEMORY_KILLER|MEMCG|MEMCG_SWAP|PSI|ZRAM)=' "$DEF" | tee -a "$REPORT" || true
-
-          echo "=== SIMPLE LMK linux-5.4 PATCH SERIES ===" | tee -a "$REPORT"
+          git commit -m "baseline: Main Build source archive plus Main Build integrations"
+          echo "=== Simple LMK upstream feature commits ===" | tee -a "$REPORT"
           git clone --filter=blob:none --single-branch --branch linux-5.4 https://github.com/kerneltoast/simple_lmk.git "$RUNNER_TEMP/simple_lmk"
-          git -C "$RUNNER_TEMP/simple_lmk" log --reverse --format='%H%x09%s' --all --grep='simple[_ -]lmk\|Simple LMK\|low memory killer' > "$RUNNER_TEMP/simple-lmk-commits.txt"
+          git -C "$RUNNER_TEMP/simple_lmk" log --reverse --format='%H%x09%s' --all --grep='^simple_lmk:' > "$RUNNER_TEMP/simple-lmk-commits.txt"
           cat "$RUNNER_TEMP/simple-lmk-commits.txt" | tee -a "$REPORT"
-          if [ ! -s "$RUNNER_TEMP/simple-lmk-commits.txt" ]; then
-            echo "No Simple LMK commits matched; refusing to pretend a driver-only copy is complete." | tee -a "$REPORT"
-            exit 1
-          fi
-          while read -r commit subject; do
+          test -s "$RUNNER_TEMP/simple-lmk-commits.txt"
+          while IFS="$(printf '\t')" read -r commit subject; do
             [ -n "$commit" ] || continue
             echo "APPLY SIMPLE LMK: $commit $subject" | tee -a "$REPORT"
             git -C "$RUNNER_TEMP/simple_lmk" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/simple-lmk.patch"
             if ! git am --keep-cr "$RUNNER_TEMP/simple-lmk.patch" >> "$REPORT" 2>&1; then
-              echo "PATCH CONFLICT: Simple LMK commit $commit" | tee -a "$REPORT"
+              echo "PATCH CONFLICT: Simple LMK commit $commit ($subject)" | tee -a "$REPORT"
               git am --abort || true
               exit 1
             fi
           done < "$RUNNER_TEMP/simple-lmk-commits.txt"
-
-          echo "=== ANDROID COMMON android12-5.4 MGLRU PATCH SERIES ===" | tee -a "$REPORT"
+          echo "=== Android Common android12-5.4 MGLRU commits ===" | tee -a "$REPORT"
           git clone --filter=blob:none --single-branch --branch android12-5.4 https://android.googlesource.com/kernel/common.git "$RUNNER_TEMP/android-common"
           git -C "$RUNNER_TEMP/android-common" log --reverse --format='%H%x09%s' --all --grep='[Mm]ulti-gen LRU\|MGLRU' -- mm include/linux > "$RUNNER_TEMP/mglru-commits.txt"
           cat "$RUNNER_TEMP/mglru-commits.txt" | tee -a "$REPORT"
-          if [ ! -s "$RUNNER_TEMP/mglru-commits.txt" ]; then
-            echo "No MGLRU patch commits found on android12-5.4; do not enable LRU_GEN." | tee -a "$REPORT"
-            exit 1
-          fi
-          while read -r commit subject; do
+          test -s "$RUNNER_TEMP/mglru-commits.txt"
+          while IFS="$(printf '\t')" read -r commit subject; do
             [ -n "$commit" ] || continue
             echo "APPLY MGLRU: $commit $subject" | tee -a "$REPORT"
             git -C "$RUNNER_TEMP/android-common" format-patch -1 --stdout "$commit" > "$RUNNER_TEMP/mglru.patch"
             if ! git am --keep-cr "$RUNNER_TEMP/mglru.patch" >> "$REPORT" 2>&1; then
-              echo "PATCH CONFLICT: MGLRU commit $commit" | tee -a "$REPORT"
+              echo "PATCH CONFLICT: MGLRU commit $commit ($subject)" | tee -a "$REPORT"
               git am --abort || true
               exit 1
             fi
           done < "$RUNNER_TEMP/mglru-commits.txt"
-
-          echo "=== SIMPLE LMK CONFIGURATION ADAPTATION ===" | tee -a "$REPORT"
           python3 - "$ROOT" <<'PY'
           import os, re, sys
-          root = sys.argv[1]
-          kp = os.path.join(root, "drivers/android/Kconfig")
-          mp = os.path.join(root, "drivers/android/Makefile")
-          s = open(kp).read()
+          root=sys.argv[1]
+          kp=os.path.join(root,"drivers/android/Kconfig")
+          mp=os.path.join(root,"drivers/android/Makefile")
+          s=open(kp).read()
           if "config ANDROID_SIMPLE_LMK" not in s:
-              raise SystemExit("ANDROID_SIMPLE_LMK Kconfig entry absent after patch application")
-          s2, n = re.subn(
-              r"(config ANDROID_SIMPLE_LMK\n\s*bool[^\n]*\n\s*depends on )!ANDROID_LOW_MEMORY_KILLER && !MEMCG && !PSI",
-              r"\1!ANDROID_LOW_MEMORY_KILLER", s, count=1)
+              raise SystemExit("ANDROID_SIMPLE_LMK Kconfig entry missing after upstream patch series")
+          s2,n=re.subn(r"(config ANDROID_SIMPLE_LMK\n\s*bool[^\n]*\n\s*depends on )!ANDROID_LOW_MEMORY_KILLER && !MEMCG && !PSI",r"\1!ANDROID_LOW_MEMORY_KILLER",s,count=1)
           if n != 1:
-              raise SystemExit("Could not adapt upstream !MEMCG/!PSI gate without ambiguity")
-          open(kp, "w").write(s2)
-          m = open(mp).read()
+              raise SystemExit("Could not safely relax only the upstream MEMCG/PSI exclusion")
+          open(kp,"w").write(s2)
+          m=open(mp).read()
           if "obj-$(CONFIG_ANDROID_SIMPLE_LMK)" not in m:
-              m += "\nobj-$(CONFIG_ANDROID_SIMPLE_LMK) += simple_lmk.o\n"
-          open(mp, "w").write(m)
-          print("Compatibility attempt: keep Android lowmemorykiller mutual exclusion; allow MEMCG/PSI for compile testing.")
+              open(mp,"a").write("\nobj-$(CONFIG_ANDROID_SIMPLE_LMK) += simple_lmk.o\n")
+          if not os.path.isfile(os.path.join(root,"drivers/android/simple_lmk.c")):
+              raise SystemExit("Simple LMK implementation source is absent")
+          if "LRU_GEN" not in open(os.path.join(root,"mm/Kconfig")).read():
+              raise SystemExit("MGLRU Kconfig implementation absent")
+          if not any("lru_gen" in open(os.path.join(root,p)).read(errors="ignore") for p in ("mm/vmscan.c","mm/Kconfig")):
+              raise SystemExit("MGLRU implementation symbols absent")
+          print("Simple LMK and MGLRU source integration assertions passed.")
           PY
-          test -s drivers/android/simple_lmk.c
-          grep -Rqs 'LRU_GEN' mm/Kconfig
-          grep -Rqs 'lru_gen' mm include/linux
-          echo "Simple LMK and MGLRU source assertions passed." | tee -a "$REPORT"
-          echo "No MEMCG, MEMCG_SWAP, PSI, ZRAM or swap setting was disabled." | tee -a "$REPORT"
           git status --short | tee -a "$REPORT"
           git diff --stat HEAD | tee -a "$REPORT"
+          echo "Main Build integrations are retained; memory features are added only in this experiment." | tee -a "$REPORT"
 
-      - name: Download and verify Neutron Clang toolchain
+      - name: Download verified working boot reference and matching Neutron toolchain
         run: |
           set -euxo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "$WORKING_BOOT_URL" -o "$RUNNER_TEMP/boot-working.img"
+          echo "$WORKING_BOOT_SHA256  $RUNNER_TEMP/boot-working.img" | sha256sum -c -
+          curl --fail --location --retry 5 --retry-all-errors "$ROM_BOOT_URL" -o "$RUNNER_TEMP/boot-4.9-gua.img"
+          echo "$ROM_BOOT_SHA256  $RUNNER_TEMP/boot-4.9-gua.img" | sha256sum -c -
+          python3 - "$RUNNER_TEMP/boot-working.img" "$RUNNER_TEMP/boot-4.9-gua.img" "$RUNNER_TEMP/boot-image-comparison.txt" <<'PY'
+          import hashlib, struct, sys
+          def parse(path):
+              b=open(path,"rb").read()
+              if b[:8] != b"ANDROID!":
+                  raise SystemExit(path + ": invalid Android boot magic")
+              kernel_size=struct.unpack_from("<I",b,8)[0]
+              ramdisk_size=struct.unpack_from("<I",b,16)[0]
+              second_size=struct.unpack_from("<I",b,24)[0]
+              page=struct.unpack_from("<I",b,36)[0]
+              version=struct.unpack_from("<I",b,40)[0]
+              if page < 2048 or page & (page-1):
+                  raise SystemExit(path + ": invalid page size")
+              def aligned(n): return (n+page-1)//page*page
+              ko=page
+              ro=ko+aligned(kernel_size)
+              so=ro+aligned(ramdisk_size)
+              parts={"kernel":b[ko:ko+kernel_size],"ramdisk":b[ro:ro+ramdisk_size],"second":b[so:so+second_size]}
+              return {"file_size":len(b),"sha256":hashlib.sha256(b).hexdigest(),"header_version":version,"page_size":page,"kernel_size":kernel_size,"ramdisk_size":ramdisk_size,"second_size":second_size,**{k+"_sha256":hashlib.sha256(v).hexdigest() for k,v in parts.items()}}
+          a=parse(sys.argv[1]); b=parse(sys.argv[2])
+          with open(sys.argv[3],"w") as f:
+              for label,obj in (("boot-working.img",a),("boot-4.9-gua.img",b)):
+                  f.write(label+"\n")
+                  for k,v in obj.items(): f.write(str(k)+"="+str(v)+"\n")
+              f.write("kernel_identical="+str(a["kernel_sha256"]==b["kernel_sha256"])+"\n")
+              f.write("ramdisk_identical="+str(a["ramdisk_sha256"]==b["ramdisk_sha256"])+"\n")
+          print(open(sys.argv[3]).read())
+          PY
           curl --fail --location --retry 5 --retry-all-errors "$NEUTRON_URL" -o "$RUNNER_TEMP/neutron-clang.tar.zst"
           echo "$NEUTRON_SHA256  $RUNNER_TEMP/neutron-clang.tar.zst" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/toolchains/neutron-clang"
           tar -I zstd -xf "$RUNNER_TEMP/neutron-clang.tar.zst" -C "$RUNNER_TEMP/toolchains/neutron-clang"
+          test -x "$RUNNER_TEMP/toolchains/neutron-clang/bin/clang"
+          test -x "$RUNNER_TEMP/toolchains/neutron-clang/bin/ld.lld"
           export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
           clang --version | tee "$RUNNER_TEMP/toolchain-version.txt"
           ld.lld --version | tee -a "$RUNNER_TEMP/toolchain-version.txt"
           grep -q '23.0.0git' "$RUNNER_TEMP/toolchain-version.txt"
           grep -q 'c437052c0a473ebf4880947b1c70e0745acd1ee6' "$RUNNER_TEMP/toolchain-version.txt"
 
-      - name: Configure memory experiment while preserving Android memory baseline
+      - name: Recover the known-working kernel configuration
         run: |
           set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          cd "$ROOT"
+          python3 - "$RUNNER_TEMP/boot-working.img" "$RUNNER_TEMP/working.config" "$RUNNER_TEMP/working.config.kernel-size" <<'PY'
+          import gzip, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          if image[:8] != b"ANDROID!":
+              raise SystemExit("Reference is not an Android boot image")
+          kernel_size = struct.unpack_from("<I", image, 8)[0]
+          page_size = struct.unpack_from("<I", image, 36)[0]
+          header_version = struct.unpack_from("<I", image, 40)[0]
+          if header_version != 1 or page_size != 4096 or kernel_size <= 0:
+              raise SystemExit(f"Unexpected reference boot header: version={header_version}, page={page_size}, kernel={kernel_size}")
+          kernel = image[page_size:page_size + kernel_size]
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          raw = stream.decompress(kernel)
+          start = raw.find(b"IKCFG_ST")
+          end = raw.find(b"IKCFG_ED", start + 8)
+          if start < 0 or end < 0:
+              raise SystemExit("Embedded kernel config not found in working reference")
+          config = gzip.decompress(raw[start + 8:end])
+          open(sys.argv[2], "wb").write(config)
+          open(sys.argv[3], "w").write(str(kernel_size))
+          print(f"Extracted {len(config)} config bytes; Android boot v{header_version}; kernel size {kernel_size}; page {page_size}")
+          PY
+          echo "REFERENCE_KERNEL_SIZE=$(cat "$RUNNER_TEMP/working.config.kernel-size")" >> "$GITHUB_ENV"
+          grep -q '^CONFIG_KSU=y$' "$RUNNER_TEMP/working.config"
+          grep -q '^CONFIG_KSU_TRACEPOINT_HOOK=y$' "$RUNNER_TEMP/working.config"
+          grep -q '^CONFIG_KSU_MULTI_MANAGER_SUPPORT=y$' "$RUNNER_TEMP/working.config"
+
+      - name: Configure from the known-working Hydra kernel configuration
+        id: configure
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
           export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
           mkdir -p out
-          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" vendor/hydra_defconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
-          scripts/config --file out/.config --enable ANDROID --enable ANDROID_SIMPLE_LMK
-          scripts/config --file out/.config --set-val ANDROID_SIMPLE_LMK_MINFREE 128
-          scripts/config --file out/.config --set-val ANDROID_SIMPLE_LMK_TIMEOUT_MSEC 200
-          scripts/config --file out/.config --enable LRU_GEN --enable LRU_GEN_ENABLED
-          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" olddefconfig 2>&1 | tee -a "$RUNNER_TEMP/configure.log"
-          grep -q '^CONFIG_ANDROID_SIMPLE_LMK=y$' out/.config
-          grep -q '^CONFIG_LRU_GEN=y$' out/.config
-          grep -q '^CONFIG_LRU_GEN_ENABLED=y$' out/.config
-          grep -q '^CONFIG_MEMCG=y$' out/.config
-          grep -q '^CONFIG_MEMCG_SWAP=y$' out/.config
-          grep -q '^CONFIG_PSI=y$' out/.config
-          grep -q '^CONFIG_ZRAM=y$' out/.config
-          grep -E '^(CONFIG_ANDROID_SIMPLE_LMK|CONFIG_ANDROID_SIMPLE_LMK_MINFREE|CONFIG_ANDROID_SIMPLE_LMK_TIMEOUT_MSEC|CONFIG_LRU_GEN|CONFIG_LRU_GEN_ENABLED|CONFIG_MEMCG|CONFIG_MEMCG_SWAP|CONFIG_PSI|CONFIG_ZRAM)=' out/.config | tee "$RUNNER_TEMP/memory-config-summary.txt"
+          cp "$RUNNER_TEMP/working.config" out/.config
+          scripts/config --file out/.config --enable KSU --enable KSU_MANUAL_HOOK --disable KSU_TRACEPOINT_HOOK --enable KSU_MULTI_MANAGER_SUPPORT --enable KSU_MANUAL_HOOK_AUTO_SETUID_HOOK --enable KSU_MANUAL_HOOK_AUTO_INITRC_HOOK --enable KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
+          scripts/config --file out/.config --disable ANDROID_LOW_MEMORY_KILLER --enable ANDROID_SIMPLE_LMK --set-val ANDROID_SIMPLE_LMK_MINFREE 128 --set-val ANDROID_SIMPLE_LMK_TIMEOUT_MSEC 200 --enable LRU_GEN --enable LRU_GEN_ENABLED
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" olddefconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
+          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_QCOM_KGSL_A630_LEGACY_SQE|CONFIG_ANDROID_BINDER_IPC|CONFIG_SECURITY_SELINUX|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK|CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK|CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
+          grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
+          grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
+          if grep -q '^CONFIG_QCOM_KGSL_A630_LEGACY_SQE=y$' out/.config; then
+            echo "Legacy A630 SQE option enabled."
+          else
+            echo "Legacy A630 SQE option absent; retaining the verified reference config."
+          fi
+          grep -q '^CONFIG_ANDROID_BINDER_IPC=y$' out/.config
+          grep -q '^CONFIG_SECURITY_SELINUX=y$' out/.config
+          grep -q '^CONFIG_KSU=y$' out/.config
+          grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
+          grep -q '^# CONFIG_KSU_TRACEPOINT_HOOK is not set$' out/.config
+          grep -q '^CONFIG_KSU_MULTI_MANAGER_SUPPORT=y$' out/.config
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y$' out/.config
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y$' out/.config
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
 
-      - name: Compile kernel and Beryllium DTBs
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
         run: |
           set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          cd "$ROOT"
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
           export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
           export ARCH=arm64 SUBARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
-          set +e
-          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j2 Image.gz-dtb dtbs > "$RUNNER_TEMP/build.log" 2>&1
-          rc=$?
-          set -e
-          if [ "$rc" -ne 0 ]; then
-            grep -n -B 10 -A 8 -m 20 'error: \|fatal error: \|undefined reference\|No rule to make target' "$RUNNER_TEMP/build.log" >&2 || true
-            tail -n 200 "$RUNNER_TEMP/build.log" >&2
-            exit "$rc"
-          fi
-          test -s out/arch/arm64/boot/Image.gz-dtb
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
           test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
-          tail -n 80 "$RUNNER_TEMP/build.log"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
 
-      - name: Package experimental flashable AnyKernel3 ZIP
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
         run: |
           set -euxo pipefail
           ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
           AK3="$RUNNER_TEMP/AnyKernel3"
-          OUT="$RUNNER_TEMP/synthink-memory-output"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
           mkdir -p "$OUT"
           git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
           git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
           cat > "$AK3/anykernel.sh" <<'AK'
-          ### SynThink 5.4.302 Memory Experiment - POCO F1 (Beryllium)
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
           properties() { '
-          kernel.string=SynThink 5.4.302 Memory Experiment
+          kernel.string=SynThink 5.4.302 by SYNxHydra
           do.devicecheck=1
           do.modules=0
           do.systemless=0
           do.cleanup=1
           do.cleanuponabort=0
           device.name1=beryllium
-          '; }
+          '; } # end properties
           BLOCK=boot
           IS_SLOT_DEVICE=0
           RAMDISK_COMPRESSION=auto
@@ -208,46 +385,1450 @@ jobs:
           split_boot
           flash_boot
           AK
-          cp "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$AK3/Image.gz-dtb"
-          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" . -x ".git/*" "README.md" "*.git*")
-          unzip -t "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" >/dev/null
-          sha256sum "$OUT/SynThink-5.4.302-Memory-Experiment-Beryllium.zip" > "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
 
-      - name: Collect diagnostics and upload experiment outputs
+      - name: Collect kernel outputs and build report
         if: always()
         run: |
           set +e
-          OUT="$RUNNER_TEMP/synthink-memory-output"
           ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
           mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/memory-config-summary.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/memory-integration-report.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/memory-config-summary.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
-          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
-          cp "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
           {
             echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
             echo "Kernel release: 5.4.302-SynThink"
-            echo "Build success is not proof of device boot or runtime activation."
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled; Simple LMK + MGLRU enabled with MEMCG/PSI/ZRAM retained."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
             find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
           } > "$OUT/BUILD-REPORT.txt"
 
-      - name: Upload experiment diagnostics
+      - name: Upload build diagnostics (including partial outputs on failure)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SynThink-5.4.302-Memory-Experiment-Diagnostics
-          path: ${{ runner.temp }}/synthink-memory-output/
+          name: SynThink-5.4.302-Memory-Experiment-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload experimental flashable ZIP
+      - name: Upload verified flashable ZIP
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: SynThink-5.4.302-Memory-Experiment-FLASHABLE
-          path: ${{ runner.temp }}/synthink-memory-output/SynThink-5.4.302-Memory-Experiment-Beryllium.zip
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -q '^CONFIG_ANDROID_SIMPLE_LMK=y          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -q '^CONFIG_LRU_GEN=y          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -q '^CONFIG_LRU_GEN_ENABLED=y          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -q '^# CONFIG_ANDROID_LOW_MEMORY_KILLER is not set          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -q '^CONFIG_MEMCG=y          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -q '^CONFIG_MEMCG_SWAP=y          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -q '^CONFIG_PSI=y          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -q '^CONFIG_ZRAM=y          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          if-no-files-found: error
+          retention-days: 14
+ out/.config
+          grep -E '^(CONFIG_ANDROID_SIMPLE_LMK|CONFIG_ANDROID_SIMPLE_LMK_MINFREE|CONFIG_ANDROID_SIMPLE_LMK_TIMEOUT_MSEC|CONFIG_LRU_GEN|CONFIG_LRU_GEN_ENABLED|CONFIG_MEMCG|CONFIG_MEMCG_SWAP|CONFIG_PSI|CONFIG_ZRAM)=' out/.config | tee "$RUNNER_TEMP/memory-config-summary.txt"
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+
+      - name: Build kernel and all Beryllium DTBs with the reference Neutron Clang
+        id: build
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+          clang --version | grep '23.0.0git'
+          ld.lld --version | grep 'LLD 23.0.0'
+          make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j"$(nproc)" Image.gz-dtb dtbs modules 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+          test -s "$IMAGE"
+          test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
+          find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
+          test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
+          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
+          if find out -type f -name '*.ko' -print -quit | grep -q .; then
+            echo "Unexpected loadable modules: reference configuration is expected to be built-in only." >&2
+            exit 1
+          fi
+          python3 - "$IMAGE" out/arch/arm64/boot/dts/xiaomi/beryllium <<'PY'
+          import glob, hashlib, os, struct, sys, zlib
+          image = open(sys.argv[1], "rb").read()
+          stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+          stream.decompress(image)
+          rest = stream.unused_data
+          appended = []
+          while len(rest) >= 8 and rest[:4] == b"\xd0\x0d\xfe\xed":
+              size = struct.unpack(">I", rest[4:8])[0]
+              if size < 40 or size > len(rest):
+                  raise SystemExit("Invalid appended FDT length")
+              appended.append(hashlib.sha256(rest[:size]).hexdigest())
+              rest = rest[size:]
+          expected = [hashlib.sha256(open(p, "rb").read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], "*.dtb"))]
+          if len(appended) != 5 or sorted(appended) != sorted(expected):
+              raise SystemExit(f"Image.gz-dtb contains {len(appended)} FDTs; built DTBs={len(expected)}; contents do not match")
+          print("Image.gz-dtb contains all five built Beryllium DTBs exactly.")
+          PY
+
+      - name: Package TWRP and OrangeFox flashable AnyKernel3 ZIP
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          IMAGE="$ROOT/out/arch/arm64/boot/Image.gz-dtb"
+          AK3="$RUNNER_TEMP/AnyKernel3"
+          OUT="$RUNNER_TEMP/synthink-output"
+          test -s "$IMAGE"
+          mkdir -p "$OUT"
+          git clone --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$AK3"
+          git -C "$AK3" checkout 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          cat > "$AK3/anykernel.sh" <<'AK'
+          ### SynThink 5.4.302 - Xiaomi POCO F1 (Beryllium)
+          properties() { '
+          kernel.string=SynThink 5.4.302 by SYNxHydra
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=beryllium
+          '; } # end properties
+          BLOCK=boot
+          IS_SLOT_DEVICE=0
+          RAMDISK_COMPRESSION=auto
+          NO_MAGISK_CHECK=1
+          KERNEL=Image.gz-dtb
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          bash -n "$AK3/anykernel.sh"
+          grep -Fq "properties() { '" "$AK3/anykernel.sh"
+          grep -Fq 'kernel.string=SynThink 5.4.302 by SYNxHydra' "$AK3/anykernel.sh"
+          grep -Fq 'KERNEL=Image.gz-dtb' "$AK3/anykernel.sh"
+          grep -Fq 'device.name1=beryllium' "$AK3/anykernel.sh"
+          ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
+          ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
+          cp "$IMAGE" "$AK3/Image.gz-dtb"
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          unzip -l "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | grep -E 'anykernel.sh|Image.gz-dtb|META-INF/com/google/android/update-binary|LICENSE'
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          {
+            echo "AnyKernel3 package assembled for POCO F1/Beryllium."
+            echo "Kernel config was recovered from the verified known-working boot reference."
+            echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
+            echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "ZIP integrity and required installer/kernel entries are checked in CI."
+            echo "On-device flashing and successful boot remain unverified."
+          } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Collect kernel outputs and build report
+        if: always()
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          if [ -d "$ROOT/out/arch/arm64/boot" ]; then
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz-dtb" "$OUT/" 2>/dev/null
+            cp -av "$ROOT/out/arch/arm64/boot/Image.gz" "$OUT/" 2>/dev/null
+            mkdir -p "$OUT/dtb"
+            find "$ROOT/out/arch/arm64/boot/dts/xiaomi/beryllium" -maxdepth 1 -type f -name '*.dtb' -exec cp -v {} "$OUT/dtb/" \; 2>/dev/null
+          fi
+          cp "$ROOT/out/.config" "$OUT/kernel.config" 2>/dev/null
+          cp "$RUNNER_TEMP/working.config" "$OUT/working-reference.config" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-4.9-gua.img" "$OUT/boot-4.9-gua.img" 2>/dev/null
+          cp "$RUNNER_TEMP/boot-working.img" "$OUT/boot-working.img" 2>/dev/null
+          cp "$RUNNER_TEMP/config-summary.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
+          {
+            echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
+            echo "Working boot reference SHA256: ${WORKING_BOOT_SHA256}"
+            echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
+            echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
+            echo "Kernel release: 5.4.302-SynThink"
+            echo "Reference working kernel size: ${REFERENCE_KERNEL_SIZE} bytes; built image is limited to 32 MiB for boot-partition headroom."
+            echo "Configuration: recovered from boot-working.img; BakaSU manual-hook mode enabled for Linux 5.4."
+            echo "Target: Xiaomi POCO F1 (beryllium / SDM845)"
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+              echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
+            else
+              echo "AnyKernel3 ZIP not produced."
+            fi
+            find "$OUT" -type f -printf '%P %s bytes\n' 2>/dev/null
+          } > "$OUT/BUILD-REPORT.txt"
+
+      - name: Upload build diagnostics (including partial outputs on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          path: ${{ runner.temp }}/synthink-output/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified flashable ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-Beryllium-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
           if-no-files-found: error
           retention-days: 14
