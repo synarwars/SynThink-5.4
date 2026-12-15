@@ -6,6 +6,7 @@ on:
     branches: [main, fix/hydra-stock-display-baseline]
     paths:
       - ".github/workflows/build.yml"
+      - ".github/scripts/add_walt_governor.py"
 
 permissions:
   contents: read
