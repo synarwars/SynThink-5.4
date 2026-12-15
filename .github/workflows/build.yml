@@ -1429,6 +1429,14 @@ jobs:
           if s.count(cc_old) != 1:
               raise SystemExit("Could not uniquely locate cmd_cc_o_c for response-file conversion")
           s = s.replace(cc_old, cc_new, 1)
+          # Large qcacld directories exceed ARG_MAX when Kbuild passes every
+          # object to llvm-ar on the shell command line. Keep the archive member
+          # list in a GNU make response file instead.
+          ar_match = re.search(r"(?m)^cmd_ar_builtin\\s*=.*$", s)
+          if not ar_match:
+              raise SystemExit("Could not locate cmd_ar_builtin for archive response-file conversion")
+          ar_new = "cmd_ar_builtin = $(file >$@.rsp,$(real-prereqs)) rm -f $@; trap 'rm -f $@.rsp' EXIT; $(AR) cDPrST $@ @$@.rsp"
+          s = s[:ar_match.start()] + ar_new + s[ar_match.end():]
           # llvm-objdump is an LLVM tool; grep -q exits as soon as it sees a match,
           # closing the pipe early and making llvm-objdump report an LLVM Broken pipe.
           # Drain the complete output instead, while preserving grep's match status.
