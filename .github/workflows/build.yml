@@ -43,6 +43,28 @@ jobs:
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
 
+      - name: Capture exact scheduler and cpufreq source for WALT and IOWait integration
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          AUDIT="$RUNNER_TEMP/scheduler-audit"
+          mkdir -p "$AUDIT/files"
+          cd "$ROOT"
+          for file in kernel/sched/Kconfig kernel/sched/Makefile kernel/sched/cpufreq_schedutil.c kernel/sched/cpufreq_walt.c kernel/sched/walt.c kernel/sched/walt.h include/linux/sched/cpufreq.h include/trace/events/sched.h drivers/cpufreq/Kconfig drivers/cpufreq/Makefile; do
+            if [ -f "$file" ]; then
+              mkdir -p "$AUDIT/files/$(dirname "$file")"
+              cp -a "$file" "$AUDIT/files/$file"
+              printf 'FOUND %s %s bytes\\n' "$file" "$(stat -c%s "$file")" >> "$AUDIT/scheduler-source-index.txt"
+            else
+              printf 'MISSING %s\\n' "$file" >> "$AUDIT/scheduler-source-index.txt"
+            fi
+          done
+          grep -RniE 'IOWAIT|iowait_boost|WALT|walt' kernel/sched/Kconfig kernel/sched/Makefile kernel/sched/cpufreq_schedutil.c kernel/sched/cpufreq_walt.c kernel/sched/walt.c kernel/sched/walt.h drivers/cpufreq/Kconfig drivers/cpufreq/Makefile 2>/dev/null > "$AUDIT/scheduler-symbol-index.txt" || true
+          test -s "$AUDIT/files/kernel/sched/cpufreq_schedutil.c"
+          tar -czf "$RUNNER_TEMP/scheduler-source-audit.tar.gz" -C "$AUDIT" .
+          sha256sum "$RUNNER_TEMP/scheduler-source-audit.tar.gz" | tee "$AUDIT/SHA256.txt"
+          cat "$AUDIT/scheduler-source-index.txt"
+
       - name: Capture exact Beryllium display, GPU and restart source for targeted fixes
         run: |
           set -euxo pipefail
@@ -1535,6 +1557,9 @@ jobs:
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit.tar.gz" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-audit/scheduler-source-index.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-audit/scheduler-symbol-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
