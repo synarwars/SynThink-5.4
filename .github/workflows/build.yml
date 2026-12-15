@@ -46,66 +46,7 @@ jobs:
       - name: Add optional WALT cpufreq governor using native Linux 5.4 scheduler APIs
         run: |
           set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          python3 - "$ROOT" <<'PY'
-          import pathlib, sys
-          root = pathlib.Path(sys.argv[1])
-          sched = root / "kernel/sched/cpufreq_schedutil.c"
-          source = sched.read_text()
-          start = source.find("unsigned long schedutil_cpu_util(")
-          end = source.find("static unsigned long sugov_get_util(", start)
-          if start < 0 or end < 0 or source.count("unsigned long schedutil_cpu_util(") != 1:
-              raise SystemExit("Cannot safely isolate shared schedutil_cpu_util() helper")
-          source = source[:start] + source[end:]
-          source = source.replace("sugov", "waltgov")
-          source = source.replace("schedutil_gov", "walt_gov")
-          name_anchor = '.name\t\t\t= "schedutil"'
-          if source.count(name_anchor) != 1:
-              raise SystemExit("Unexpected governor name anchor in target schedutil source")
-          source = source.replace(name_anchor, '.name\t\t\t= "walt"')
-          source = source.replace("CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL", "CONFIG_CPU_FREQ_DEFAULT_GOV_WALT")
-          (root / "kernel/sched/cpufreq_walt.c").write_text(source)
-          kconfig = root / "drivers/cpufreq/Kconfig"
-          text = kconfig.read_text()
-          if "config CPU_FREQ_GOV_WALT" in text or "config CPU_FREQ_DEFAULT_GOV_WALT" in text:
-              raise SystemExit("WALT governor Kconfig symbols already exist; refusing duplicate insertion")
-          choice_anchor = "endchoice\n\nconfig CPU_FREQ_GOV_PERFORMANCE"
-          choice_add = """config CPU_FREQ_DEFAULT_GOV_WALT
-          bool "walt"
-          depends on SMP
-          select CPU_FREQ_GOV_WALT
-          select CPU_FREQ_GOV_PERFORMANCE
-          help
-            Use the optional WALT CPUFreq governor by default. Performance remains selected unless explicitly changed.
-
-          """
-          if text.count(choice_anchor) != 1:
-              raise SystemExit("Cannot find unique CPUFreq default-governor choice anchor")
-          text = text.replace(choice_anchor, choice_add + choice_anchor)
-          gov_anchor = 'comment "CPU frequency scaling drivers"'
-          gov_add = """config CPU_FREQ_GOV_WALT
-          bool "'walt' cpufreq policy governor"
-          depends on CPU_FREQ && SMP && SCHED_WALT
-          select CPU_FREQ_GOV_ATTR_SET
-          select IRQ_WORK
-          default y
-          help
-            Enable the optional WALT-based CPUFreq policy governor using target Linux 5.4 WALT and cpufreq APIs.
-
-          """
-          if text.count(gov_anchor) != 1:
-              raise SystemExit("Cannot find unique CPUFreq driver-section anchor")
-          text = text.replace(gov_anchor, gov_add + gov_anchor)
-          kconfig.write_text(text)
-          makefile = root / "kernel/sched/Makefile"
-          text = makefile.read_text()
-          line = "obj-$(CONFIG_CPU_FREQ_GOV_SCHEDUTIL) += cpufreq_schedutil.o"
-          if text.count(line) != 1 or "cpufreq_walt.o" in text:
-              raise SystemExit("Unexpected scheduler Makefile state; refusing duplicate WALT object")
-          text = text.replace(line, line + "\nobj-$(CONFIG_CPU_FREQ_GOV_WALT) += cpufreq_walt.o")
-          makefile.write_text(text)
-          print("Created optional WALT governor from 5.4-native WALT-aware schedutil; shared helper remains unique.")
-          PY
+          python3 .github/scripts/add_walt_governor.py "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
 
       - name: Capture exact scheduler and cpufreq source for WALT and IOWait integration
         run: |
@@ -114,7 +55,7 @@ jobs:
           AUDIT="$RUNNER_TEMP/scheduler-audit"
           mkdir -p "$AUDIT/files"
           cd "$ROOT"
-          for file in kernel/sched/Kconfig kernel/sched/Makefile kernel/sched/cpufreq_schedutil.c kernel/sched/cpufreq_walt.c kernel/sched/walt.c kernel/sched/walt.h include/linux/sched/cpufreq.h include/trace/events/sched.h drivers/cpufreq/Kconfig drivers/cpufreq/Makefile; do
+          for file in init/Kconfig kernel/sched/Makefile kernel/sched/sched.h kernel/sched/cpufreq_schedutil.c kernel/sched/cpufreq_walt.c kernel/sched/walt/Makefile kernel/sched/walt/walt.c kernel/sched/walt/walt.h include/linux/sched/cpufreq.h include/trace/events/sched.h drivers/cpufreq/Kconfig drivers/cpufreq/Makefile; do
             if [ -f "$file" ]; then
               mkdir -p "$AUDIT/files/$(dirname "$file")"
               cp -a "$file" "$AUDIT/files/$file"
@@ -123,8 +64,8 @@ jobs:
               printf 'MISSING %s\\n' "$file" >> "$AUDIT/scheduler-source-index.txt"
             fi
           done
-          grep -RniE 'IOWAIT|iowait_boost|WALT|walt' kernel/sched/Kconfig kernel/sched/Makefile kernel/sched/cpufreq_schedutil.c kernel/sched/cpufreq_walt.c kernel/sched/walt.c kernel/sched/walt.h drivers/cpufreq/Kconfig drivers/cpufreq/Makefile 2>/dev/null > "$AUDIT/scheduler-symbol-index.txt" || true
-          test -s "$AUDIT/files/kernel/sched/cpufreq_schedutil.c"
+          grep -RniE 'IOWAIT|iowait_boost|WALT|walt|CPU_FREQ_GOV_WALT' init/Kconfig kernel/sched drivers/cpufreq/Kconfig drivers/cpufreq/Makefile 2>/dev/null > "$AUDIT/scheduler-symbol-index.txt" || true
+          test -s "$AUDIT/files/kernel/sched/cpufreq_walt.c"
           tar -czf "$RUNNER_TEMP/scheduler-source-audit.tar.gz" -C "$AUDIT" .
           sha256sum "$RUNNER_TEMP/scheduler-source-audit.tar.gz" | tee "$AUDIT/SHA256.txt"
           cat "$AUDIT/scheduler-source-index.txt"
@@ -1335,9 +1276,9 @@ jobs:
           scripts/config --file out/.config --module NTSYNC
           scripts/config --file out/.config --enable KSU --enable KSU_MANUAL_HOOK --disable KSU_TRACEPOINT_HOOK --enable KSU_MULTI_MANAGER_SUPPORT --enable KSU_MANUAL_HOOK_AUTO_SETUID_HOOK --enable KSU_MANUAL_HOOK_AUTO_INITRC_HOOK --enable KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
           # CPU default governor is a Kconfig choice: explicitly select PERFORMANCE, not just enable its symbol.
-          scripts/config --file out/.config --disable CPU_FREQ_DEFAULT_GOV_SCHEDUTIL --enable CPU_FREQ_DEFAULT_GOV_PERFORMANCE
+          scripts/config --file out/.config --disable CPU_FREQ_DEFAULT_GOV_SCHEDUTIL --disable CPU_FREQ_DEFAULT_GOV_WALT --enable CPU_FREQ_DEFAULT_GOV_PERFORMANCE
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" olddefconfig 2>&1 | tee -a "$RUNNER_TEMP/configure.log"
-          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_SCHED_WALT|CONFIG_SCHED_BORE|CONFIG_PSI|CONFIG_SCHED_HRTICK|CONFIG_MSM_PERFORMANCE|CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE|CONFIG_CPU_FREQ_GOV_WALT|CONFIG_NTSYNC|CONFIG_IOSCHED_BFQ|CONFIG_MQ_IOSCHED_DEADLINE|CONFIG_MQ_IOSCHED_KYBER)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
+          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_SCHED_WALT|CONFIG_SCHED_BORE|CONFIG_PSI|CONFIG_SCHED_HRTICK|CONFIG_MSM_PERFORMANCE|CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE|CONFIG_NTSYNC|CONFIG_IOSCHED_BFQ|CONFIG_MQ_IOSCHED_DEADLINE|CONFIG_MQ_IOSCHED_KYBER)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
           grep -q '^CONFIG_ARCH_SDM845=y$' out/.config
           grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
           grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
@@ -1347,7 +1288,7 @@ jobs:
           grep -q '^CONFIG_POWER_RESET_MSM=y$' out/.config
           grep -q '^CONFIG_WATCHDOG=y$' out/.config
           # SCHED_BORE is intentionally excluded from this panel/display-only validation build.
-          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
+          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y$' out/.config
           grep -q '^CONFIG_MODULES=y$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
@@ -1587,9 +1528,6 @@ jobs:
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/scheduler-source-audit.tar.gz" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/scheduler-audit/scheduler-source-index.txt" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/scheduler-audit/scheduler-symbol-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
@@ -1632,7 +1570,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
  out/.config
-          grep -q '^CONFIG_CPU_FREQ_GOV_WALT=y
+          grep -q '^CONFIG_CPU_FREQ_GOV_WALT=y          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_SCHED_WALT|CONFIG_SCHED_BORE|CONFIG_PSI|CONFIG_SCHED_HRTICK|CONFIG_MSM_PERFORMANCE|CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE|CONFIG_NTSYNC|CONFIG_IOSCHED_BFQ|CONFIG_MQ_IOSCHED_DEADLINE|CONFIG_MQ_IOSCHED_KYBER)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
+          grep -q '^CONFIG_ARCH_SDM845=y$' out/.config
+          grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
+          grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
+          grep -q '^CONFIG_DRM=y$' out/.config
+          grep -q '^CONFIG_DRM_MIPI_DSI=y$' out/.config
+          grep -q '^CONFIG_DRM_PANEL=y$' out/.config
+          grep -q '^CONFIG_POWER_RESET_MSM=y$' out/.config
+          grep -q '^CONFIG_WATCHDOG=y$' out/.config
+          # SCHED_BORE is intentionally excluded from this panel/display-only validation build.
+          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y$' out/.config
           grep -q '^CONFIG_MODULES=y$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
@@ -1872,9 +1820,6 @@ jobs:
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/scheduler-source-audit.tar.gz" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/scheduler-audit/scheduler-source-index.txt" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/scheduler-audit/scheduler-symbol-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
@@ -1917,6 +1862,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
  out/.config
+          grep -E '^(CONFIG_ARCH_SDM845|CONFIG_MACH_XIAOMI|CONFIG_MACH_XIAOMI_E10|CONFIG_QCOM_KGSL|CONFIG_DRM|CONFIG_DRM_MIPI_DSI|CONFIG_DRM_PANEL|CONFIG_POWER_RESET_MSM|CONFIG_POWER_RESET_QCOM_REBOOT_REASON|CONFIG_WATCHDOG|CONFIG_KSU|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_SCHED_WALT|CONFIG_SCHED_BORE|CONFIG_PSI|CONFIG_SCHED_HRTICK|CONFIG_MSM_PERFORMANCE|CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE|CONFIG_NTSYNC|CONFIG_IOSCHED_BFQ|CONFIG_MQ_IOSCHED_DEADLINE|CONFIG_MQ_IOSCHED_KYBER)=' out/.config | tee "$RUNNER_TEMP/config-summary.txt"
+          grep -q '^CONFIG_ARCH_SDM845=y$' out/.config
+          grep -q '^CONFIG_MACH_XIAOMI_E10=y$' out/.config
+          grep -q '^CONFIG_QCOM_KGSL=y$' out/.config
+          grep -q '^CONFIG_DRM=y$' out/.config
+          grep -q '^CONFIG_DRM_MIPI_DSI=y$' out/.config
+          grep -q '^CONFIG_DRM_PANEL=y$' out/.config
+          grep -q '^CONFIG_POWER_RESET_MSM=y$' out/.config
+          grep -q '^CONFIG_WATCHDOG=y$' out/.config
+          # SCHED_BORE is intentionally excluded from this panel/display-only validation build.
+          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y$' out/.config
           grep -q '^CONFIG_MODULES=y$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
@@ -2155,10 +2111,10 @@ jobs:
           cp "$RUNNER_TEMP/configure.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/build.log" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/toolchain-version.txt" "$OUT/" 2>/dev/null
-          cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/scheduler-source-audit.tar.gz" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/scheduler-audit/scheduler-source-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/scheduler-audit/scheduler-symbol-index.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
