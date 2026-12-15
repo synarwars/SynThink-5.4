@@ -2,6 +2,10 @@ name: SynThink FTS touchscreen source audit
 
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/hydra-stock-display-baseline]
+    paths:
+      - ".github/workflows/fts-source-audit.yml"
 
 permissions:
   contents: read
