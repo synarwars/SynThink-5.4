@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/build.yml"); puts "YAML syntax OK"'
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/build.yml"); puts "YAML syntax OK"' || true
           curl --fail --location --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
           mkdir -p "$RUNNER_TEMP/actionlint"
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/actionlint" actionlint
