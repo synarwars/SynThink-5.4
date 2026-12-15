@@ -14,6 +14,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/pm_qos.h>
+#include <linux/slab.h>
 #include <linux/workqueue.h>
 
 #define INPUT_BOOST_DURATION_MS 120
@@ -29,7 +30,6 @@ struct input_boost_policy {
 
 static struct input_boost_policy boost_policies[NR_CPUS];
 static DEFINE_MUTEX(input_boost_lock);
-static DECLARE_WORK(input_boost_work, NULL);
 static struct work_struct boost_work;
 static struct delayed_work restore_work;
 static atomic_long_t last_boost_jiffies = ATOMIC_LONG_INIT(0);
