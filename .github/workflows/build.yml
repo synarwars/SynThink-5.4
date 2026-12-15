@@ -83,20 +83,10 @@ jobs:
           data = set_node_status(data, "novatek@62", "disabled" if variant == "FTS" else "okay")
           data = set_node_status(data, "focaltech@38", "okay" if variant == "FTS" else "disabled")
 
-          # Keep the DSI default panel paired with its touchscreen controller:
-          # FT8719/FocalTech belongs to EBBG; NT36672A/Novatek belongs to Tianma.
-          old_panel = "qcom,dsi-default-panel = <&dsi_tianma_fhd_nt36672a_video>;"
-          new_panel = (
-              "qcom,dsi-default-panel = <&dsi_ebbg_fhd_ft8719_video>;"
-              if variant == "FTS" else old_panel
-          )
-          if data.count(old_panel) != 1:
-              raise SystemExit("Expected exactly one Beryllium DSI default-panel selector")
-          data = data.replace(old_panel, new_panel, 1)
-          if variant == "FTS" and "qcom,dsi-default-panel = <&dsi_ebbg_fhd_ft8719_video>;" not in data:
-              raise SystemExit("FTS/EBBG display pairing verification failed")
+          # Keep the stock Beryllium DSI panel selector unchanged.
+          # FTS touchscreen controller and display panel are separate hardware nodes.
           open(path, "w").write(data)
-          print(f"Selected {variant}: touchscreen and DSI panel pairing updated; only one touchscreen node is enabled.")
+          print(f"Selected {variant}: only its touchscreen node is enabled; stock DSI panel configuration is preserved.")
           PY
 
       - name: Patch FTS optional AVDD regulator handling
