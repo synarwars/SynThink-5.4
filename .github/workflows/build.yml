@@ -46,7 +46,8 @@ jobs:
       - name: Add optional WALT cpufreq governor using native Linux 5.4 scheduler APIs
         run: |
           set -euxo pipefail
-          python3 .github/scripts/add_walt_governor.py "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/synarwars/SynThink-5.4/fix/hydra-stock-display-baseline/.github/scripts/add_walt_governor.py" -o "$RUNNER_TEMP/add_walt_governor.py"
+          python3 "$RUNNER_TEMP/add_walt_governor.py" "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
 
       - name: Capture exact scheduler and cpufreq source for WALT and IOWait integration
         run: |
