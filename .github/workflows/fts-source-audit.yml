@@ -1,0 +1,70 @@
+name: SynThink FTS touchscreen source audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
+    steps:
+      - name: Install audit tools
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y unzip zip
+
+      - name: Download and verify exact SynThink 5.4.302 source
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+          unzip -t "$RUNNER_TEMP/source.zip" | tail -n 2
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/src"
+          ROOT="$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp"
+          test -f "$ROOT/Makefile"
+          echo "SOURCE_SHA256=$(sha256sum "$RUNNER_TEMP/source.zip" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Inspect FTS driver, panel DTS and shared GPIO/I2C definitions
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/src/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/fts-audit"
+          mkdir -p "$OUT/files"
+          cd "$ROOT"
+          {
+            echo "Source SHA256: $(sha256sum "$RUNNER_TEMP/source.zip" | cut -d' ' -f1)"
+            echo "=== FTS driver files ==="
+            find drivers/input/touchscreen -type f | grep -Ei 'fts|focaltech' | sort || true
+            echo "=== Driver names, compatible strings, bus IDs and GPIO/IRQ references ==="
+            grep -RniE 'fts_ts|FTS_DRIVER_NAME|focaltech,|compatible.*fts|i2c_device_id|of_device_id|irq_gpio|reset_gpio|irq-gpio|reset-gpios|interrupts|regulator|vddio|iovcc|vcc-supply' drivers/input/touchscreen arch/arm64/boot/dts 2>/dev/null | head -n 12000 || true
+            echo "=== Beryllium DTS candidates ==="
+            find arch/arm64/boot/dts -type f | grep -Ei 'beryllium|p0|tianma|ebbg' | sort || true
+            echo "=== Touchscreen driver Kconfig/Makefile wiring ==="
+            grep -RniE 'FOCALTECH|FTS|focaltech' drivers/input/touchscreen/Kconfig drivers/input/touchscreen/Makefile drivers/input/touchscreen/*/Kconfig drivers/input/touchscreen/*/Makefile 2>/dev/null || true
+          } > "$OUT/FTS-SOURCE-AUDIT.txt"
+          for d in drivers/input/touchscreen arch/arm64/boot/dts/xiaomi arch/arm64/boot/dts/qcom; do
+            if [ -d "$d" ]; then
+              mkdir -p "$OUT/files/$(dirname "$d")"
+              cp -a --parents "$d" "$OUT/files/"
+            fi
+          done
+          cp "$OUT/FTS-SOURCE-AUDIT.txt" "$RUNNER_TEMP/FTS-SOURCE-AUDIT.txt"
+          tar -czf "$RUNNER_TEMP/FTS-source-and-DTS.tar.gz" -C "$OUT" .
+          sha256sum "$RUNNER_TEMP/FTS-source-and-DTS.tar.gz" | tee "$OUT/SHA256.txt"
+          cat "$OUT/FTS-SOURCE-AUDIT.txt"
+
+      - name: Upload FTS source audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-FTS-source-audit
+          path: |
+            ${{ runner.temp }}/FTS-SOURCE-AUDIT.txt
+            ${{ runner.temp }}/FTS-source-and-DTS.tar.gz
+          if-no-files-found: error
+          retention-days: 14
