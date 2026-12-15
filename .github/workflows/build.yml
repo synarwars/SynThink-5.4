@@ -18,9 +18,13 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+  strategy:
+    fail-fast: false
+    matrix:
+      panel_variant: [NVT, FTS]
     env:
       SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
-      PANEL_VARIANT: NVT # Preserve the known-good NVT boot and Akedore DT2W path by default
+      PANEL_VARIANT: ${{ matrix.panel_variant }}
       NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
       NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
       BAKASU_COMMIT: ee6f4c6d95aceb355856382e933b796e32df47d1
@@ -417,14 +421,13 @@ jobs:
           open(driver, "w").write(s)
 
           report = [
-              "Device log: NVT IC probe succeeds and reads PID 5907; NVT requests TLMM IRQ GPIO 31.",
-              "Device log: FTS probe fails requesting the same IRQ GPIO with -EBUSY after NVT has claimed it.",
-              "Build-time PANEL_VARIANT selects exactly one controller; the other node is disabled to prevent shared GPIO contention.",
+              "Supplied log labeled dt2w-fts registers NVT PID 5907 and NVTCapacitiveTouchScreen; it does not prove FTS probe/input registration.",
+              "CI builds two isolated variants: NVT and FTS. Each variant enables only its own touchscreen DTS node and disables the other to prevent shared GPIO contention.",
               "NVT enters gesture-wake mode only when gesture_enabled is set; otherwise it enters deep sleep and masks IRQ.",
               "NVT IRQ wake is balanced on resume and IRQ/pinctrl are restored idempotently.",
-              "FTS can only be selected by building with PANEL_VARIANT=FTS; this target defaults to NVT based on the supplied PID 5907 logs.",
-              "Shared IRQ/reset GPIO ownership must be confirmed on both NVT and FTS devices in runtime logs.",
-              "DT2W still requires on-device validation with the ROM gesture switch and the actual touch panel."
+              "FTS optional AVDD handling is applied only to the FTS build; FTS probe and input registration must be confirmed from its runtime log.",
+              "Shared IRQ/reset GPIO ownership must be confirmed on both panel variants in runtime logs.",
+              "DT2W and normal touch operation still require on-device validation with the ROM gesture switch and the actual touch panel."
           ]
           with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "a") as f:
               f.write("\\n" + "\\n".join(report) + "\n")
@@ -1522,8 +1525,8 @@ jobs:
           ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
           ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
           cp "$IMAGE" "$AK3/Image.gz-dtb"
-          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
-          unzip -t "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tail -n 2
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          unzip -t "$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip" | tail -n 2
           NTMOD="$RUNNER_TEMP/NTSync-Root-Module"
           mkdir -p "$NTMOD"
           cp "$ROOT/out/drivers/misc/ntsync.ko" "$NTMOD/ntsync.ko"
@@ -1569,7 +1572,7 @@ jobs:
           unzip -Z1 "$OUT/SynThink-NTSync-Root-Module.zip" | grep -Fxq "service.sh"
           unzip -p "$OUT/SynThink-NTSync-Root-Module.zip" service.sh | grep -q "chmod 0600"
           unzip -p "$OUT/SynThink-NTSync-Root-Module.zip" module.prop | grep -q "root-only"
-          ZIP="$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip"
+          ZIP="$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip"
           ZIP_ENTRIES="$(unzip -Z1 "$ZIP")"
           for required in \
             "anykernel.sh" \
@@ -1584,7 +1587,7 @@ jobs:
             fi
           done
           echo "Verified all required AnyKernel3 installer, script, kernel image and license entries."
-          sha256sum "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
+          sha256sum "$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip" | tee "$OUT/FLASHABLE-ZIP-SHA256.txt"
           {
             echo "AnyKernel3 package assembled for POCO F1/Beryllium."
             echo "Kernel config starts from vendor/hydra_defconfig for stock Beryllium; custom boot config is not imported."
@@ -1632,7 +1635,7 @@ jobs:
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
             echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
             echo "Kernel release: 5.4.302-SynThink"
-            if [ -s "$OUT/SynThink-5.4.302-Beryllium-AnyKernel3.zip" ]; then
+            if [ -s "$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip" ]; then
               echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
             else
               echo "AnyKernel3 ZIP not produced."
@@ -1644,7 +1647,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SynThink-5.4.302-Beryllium-build-diagnostics
+          name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-build-diagnostics
           path: ${{ runner.temp }}/synthink-output/
           if-no-files-found: warn
           retention-days: 14
@@ -1653,7 +1656,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: SynThink-5.4.302-Beryllium-FLASHABLE
-          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-AnyKernel3.zip
+          name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-FLASHABLE
+          path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-AnyKernel3.zip
           if-no-files-found: error
           retention-days: 14
