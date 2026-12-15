@@ -43,6 +43,22 @@ jobs:
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/Makefile"
           test -f "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp/arch/arm64/configs/vendor/hydra_defconfig"
 
+      - name: Capture scheduler and cpufreq source for WALT and IOWait audit
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          AUDIT="$RUNNER_TEMP/scheduler-source-audit"
+          mkdir -p "$AUDIT/files"
+          cd "$ROOT"
+          for d in kernel/sched include/linux drivers/cpufreq; do
+            if [ -d "$d" ]; then
+              cp -a --parents "$d" "$AUDIT/files/"
+            fi
+          done
+          find "$AUDIT/files" -type f | sort > "$AUDIT/FILE-LIST.txt"
+          tar -czf "$RUNNER_TEMP/scheduler-source-audit.tar.gz" -C "$AUDIT" .
+          sha256sum "$RUNNER_TEMP/scheduler-source-audit.tar.gz" | tee "$AUDIT/SHA256.txt"
+
       - name: Capture exact Beryllium display, GPU and restart source for targeted fixes
         run: |
           set -euxo pipefail
@@ -1546,6 +1562,8 @@ jobs:
           cp "$OUT/SynThink-NTSync-Root-Module.zip" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/SHA256.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit.tar.gz" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit/SHA256.txt" "$OUT/" 2>/dev/null
           {
             echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
@@ -1839,6 +1857,8 @@ jobs:
           cp "$OUT/SynThink-NTSync-Root-Module.zip" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/SHA256.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit.tar.gz" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit/SHA256.txt" "$OUT/" 2>/dev/null
           {
             echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
@@ -2132,6 +2152,8 @@ jobs:
           cp "$OUT/SynThink-NTSync-Root-Module.zip" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/SHA256.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit.tar.gz" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit/SHA256.txt" "$OUT/" 2>/dev/null
           {
             echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
@@ -2425,6 +2447,8 @@ jobs:
           cp "$OUT/SynThink-NTSync-Root-Module.zip" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/source-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/source-audit/SHA256.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit.tar.gz" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/scheduler-source-audit/SHA256.txt" "$OUT/" 2>/dev/null
           {
             echo "Source SHA256: ${SOURCE_SHA256:-unavailable}"
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
