@@ -1408,8 +1408,9 @@ jobs:
           bs = chr(92)
           new = "\n".join([
               "cmd_gensymtypes_c = " + bs,
-              "    trap 'rm -f $(@D)/.$(@F).genksyms.i' EXIT; " + bs,
-              "    $(CPP) -D__GENKSYMS__ $(c_flags) $< > $(@D)/.$(@F).genksyms.i && " + bs,
+              "    $(file >$(@D)/.$(@F).genksyms.flags,$(c_flags)) " + bs,
+              "    trap 'rm -f $(@D)/.$(@F).genksyms.i $(@D)/.$(@F).genksyms.flags' EXIT; " + bs,
+              "    $(CPP) -D__GENKSYMS__ @$(@D)/.$(@F).genksyms.flags $< > $(@D)/.$(@F).genksyms.i && " + bs,
               "    scripts/genksyms/genksyms $(if $(1), -T $(2)) " + bs,
               "     $(patsubst y,-R,$(CONFIG_MODULE_REL_CRCS)) " + bs,
               "     $(if $(KBUILD_PRESERVE),-p) " + bs,
