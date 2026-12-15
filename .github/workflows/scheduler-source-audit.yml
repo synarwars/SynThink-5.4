@@ -31,7 +31,7 @@ jobs:
           OUT="$RUNNER_TEMP/scheduler-audit"
           mkdir -p "$OUT"
           cd "$ROOT"
-          for path in kernel/sched/walt kernel/sched/Makefile kernel/sched/cpufreq_schedutil.c kernel/sched/Kconfig kernel/Kconfig init/Kconfig drivers/cpufreq/Kconfig drivers/cpufreq/Makefile include/linux/sched/cpufreq.h include/linux/sched.h include/trace/events/sched.h; do
+          for path in kernel/sched/walt kernel/sched/Makefile kernel/sched/cpufreq_schedutil.c kernel/sched/sched.h kernel/sched/Kconfig kernel/Kconfig init/Kconfig drivers/cpufreq/Kconfig drivers/cpufreq/Makefile drivers/cpufreq/cpufreq_governor.h include/linux/cpufreq.h include/linux/cpufreq_governor.h include/linux/sched/cpufreq.h include/linux/sched.h include/trace/events/sched.h; do
             if [ -e "$path" ]; then
               mkdir -p "$OUT/files/$(dirname "$path")"
               cp -a --parents "$path" "$OUT/files/"
