@@ -1418,6 +1418,17 @@ jobs:
               "     < $(@D)/.$(@F).genksyms.i"
           ])
           s = s[:start] + new + s[end:]
+          # The qcacld compile command itself also exceeds shell -c ARG_MAX
+          # when c_flags is expanded inline. Keep compiler flags in a response file.
+          cc_old = "cmd_cc_o_c = $(CC) $(c_flags) -c -o $@ $<"
+          cc_new = "\\n".join([
+              "cmd_cc_o_c = " + bs,
+              "    $(file >$(@D)/.$(@F).cc.flags,$(c_flags)) " + bs,
+              "    $(CC) @$(@D)/.$(@F).cc.flags -c -o $@ $<"
+          ])
+          if s.count(cc_old) != 1:
+              raise SystemExit("Could not uniquely locate cmd_cc_o_c for response-file conversion")
+          s = s.replace(cc_old, cc_new, 1)
           # llvm-objdump is an LLVM tool; grep -q exits as soon as it sees a match,
           # closing the pipe early and making llvm-objdump report an LLVM Broken pipe.
           # Drain the complete output instead, while preserving grep's match status.
