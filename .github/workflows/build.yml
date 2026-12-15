@@ -1386,7 +1386,7 @@ jobs:
           grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y$' out/.config
-          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease 2>/dev/null | tail -n 1)" = "5.4.302-SynThink"
+          test "$(make -s O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
           if grep -q '^CONFIG_POWER_RESET_QCOM_PON=y$' out/.config; then
             echo "Dedicated QCOM PON reset driver enabled."
           else
@@ -1460,7 +1460,7 @@ jobs:
           test "$(stat -c%s "$IMAGE")" -le "$((32 * 1024 * 1024))"
           find out/arch/arm64/boot/dts/xiaomi/beryllium -maxdepth 1 -type f -name '*.dtb' -size +0c -print | tee "$RUNNER_TEMP/beryllium-dtbs.txt"
           test "$(wc -l < "$RUNNER_TEMP/beryllium-dtbs.txt")" -eq 5
-          test "$(make O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease 2>/dev/null | tail -n 1)" = "5.4.302-SynThink"
+          test "$(make -s O=out ARCH=arm64 SUBARCH=arm64 LOCALVERSION="$LOCALVERSION" kernelrelease)" = "5.4.302-SynThink"
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip OBJSIZE=llvm-size READELF=llvm-readelf CROSS_COMPILE="$CROSS_COMPILE" CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" LOCALVERSION="$LOCALVERSION" -j2 V=1 modules >> "$RUNNER_TEMP/build.log" 2>&1
           NTSYNC_KO="out/drivers/misc/ntsync.ko"
           test -s "$NTSYNC_KO"
