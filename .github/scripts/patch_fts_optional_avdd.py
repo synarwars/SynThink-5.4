@@ -6,6 +6,11 @@ import sys
 root = pathlib.Path(sys.argv[1])
 path = root / "drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c"
 s = path.read_text()
+if "#include <linux/errno.h>" not in s:
+    include_anchor = '#include "focaltech_core.h"\n'
+    if s.count(include_anchor) != 1:
+        raise SystemExit("FTS core header include anchor missing or ambiguous")
+    s = s.replace(include_anchor, include_anchor + "#include <linux/errno.h>\n", 1)
 
 old = """data->avdd = regulator_get(&data->client->dev, "avdd");
 \tif (IS_ERR(data->avdd)) {
