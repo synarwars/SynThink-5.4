@@ -18,6 +18,22 @@ if source.count(name_anchor) != 1:
     raise SystemExit("Unexpected governor name anchor in target schedutil source")
 source = source.replace(name_anchor, '.name\t\t\t= "walt"')
 source = source.replace("CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL", "CONFIG_CPU_FREQ_DEFAULT_GOV_WALT")
+# WALT-only trace events from newer/vendor trees are not declared by this
+# Linux 5.4 target. They are diagnostic-only; retain standard CPUFreq events.
+for trace_call in (
+    "trace_waltgov_next_freq(policy->cpu, util, max, freq);",
+    """trace_waltgov_util_update(sg_cpu->cpu, sg_cpu->util,
+				sg_policy->avg_cap, max, sg_cpu->walt_load.nl,
+				sg_cpu->walt_load.pl,
+				sg_cpu->walt_load.rtgb_active, flags);""",
+    """trace_waltgov_util_update(sg_cpu->cpu, sg_cpu->util, sg_policy->avg_cap,
+				sg_cpu->max, sg_cpu->walt_load.nl,
+				sg_cpu->walt_load.pl,
+				sg_cpu->walt_load.rtgb_active, flags);""",
+):
+    if source.count(trace_call) != 1:
+        raise SystemExit("Unexpected WALT tracepoint call count; refusing unsafe edit")
+    source = source.replace(trace_call, "/* Target 5.4 has no WALT-specific tracepoint for this diagnostic. */")
 (root / "kernel/sched/cpufreq_walt.c").write_text(source)
 
 kconfig = root / "drivers/cpufreq/Kconfig"
