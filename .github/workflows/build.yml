@@ -18,10 +18,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-  strategy:
-    fail-fast: false
-    matrix:
-      panel_variant: [NVT, FTS]
+    strategy:
+      fail-fast: false
+      matrix:
+        panel_variant: [NVT, FTS]
     env:
       SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
       PANEL_VARIANT: ${{ matrix.panel_variant }}
