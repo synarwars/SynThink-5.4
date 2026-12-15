@@ -68,17 +68,21 @@ jobs:
           data = open(path).read()
 
           def set_node_status(text, node, status):
-              pattern = re.compile(r"(?ms)^(\\s*" + re.escape(node) + r"\\s*\\{)(.*?)(^\\s*\\};)")
+              pattern = re.compile(r"(?ms)^(\s*" + re.escape(node) + r"\s*\{)(.*?)(^\s*\};)")
               matches = list(pattern.finditer(text))
               if len(matches) != 1:
                   raise SystemExit(f"Expected exactly one {node} node; found {len(matches)}")
               m = matches[0]
               body = m.group(2)
-              if re.search(r"(?m)^\\s*status\\s*=", body):
-                  body = re.sub(r"(?m)^\\s*status\\s*=\\s*[^;]+;", f"\\t\\tstatus = \\"{status}\\";", body, count=1)
+              if re.search(r"(?m)^\s*status\s*=", body):
+                  body = re.sub(r"(?m)^\s*status\s*=\s*[^;]+;",
+                                lambda _: f'\t\tstatus = "{status}";', body, count=1)
               else:
-                  body = re.sub(r"(?m)^(\\s*reg\\s*=\\s*[^;]+;)", r"\\1\\n\\t\\tstatus = \\"" + status + r"\\";", body, count=1)
-                  if "status =" not in body:
+                  body, count = re.subn(
+                      r"(?m)^(\s*reg\s*=\s*[^;]+;)",
+                      lambda x: x.group(1) + f'\n\t\tstatus = "{status}";',
+                      body, count=1)
+                  if count != 1:
                       raise SystemExit(f"Could not insert status in {node}")
               return text[:m.start()] + m.group(1) + body + m.group(3) + text[m.end():]
 
@@ -1359,7 +1363,12 @@ jobs:
           # SCHED_BORE is intentionally excluded from this panel/display-only validation build.
           grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y$' out/.config
           if [ "$PANEL_VARIANT" = "FTS" ]; then
-            grep -q '^CONFIG_TOUCHSCREEN_FTS_MI=y
+            grep -q '^CONFIG_TOUCHSCREEN_FTS_MI=y$' out/.config
+            grep -q '^# CONFIG_TOUCHSCREEN_NT36XXX_MI845 is not set$' out/.config
+          else
+            grep -q '^CONFIG_TOUCHSCREEN_NT36XXX_MI845=y$' out/.config
+            grep -q '^# CONFIG_TOUCHSCREEN_FTS_MI is not set$' out/.config
+          fi
           grep -q '^CONFIG_MODULES=y$' out/.config
           grep -q '^CONFIG_KSU=y$' out/.config
           grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config
