@@ -1421,7 +1421,7 @@ jobs:
           # The qcacld compile command itself also exceeds shell -c ARG_MAX
           # when c_flags is expanded inline. Keep compiler flags in a response file.
           cc_old = "cmd_cc_o_c = $(CC) $(c_flags) -c -o $@ $<"
-          cc_new = "\\n".join([
+          cc_new = "\n".join([
               "cmd_cc_o_c = " + bs,
               "    $(file >$(@D)/.$(@F).cc.flags,$(c_flags)) " + bs,
               "    $(CC) @$(@D)/.$(@F).cc.flags -c -o $@ $<"
