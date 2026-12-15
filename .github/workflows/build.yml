@@ -1432,7 +1432,7 @@ jobs:
           # Large qcacld directories exceed ARG_MAX when Kbuild passes every
           # object to llvm-ar on the shell command line. Keep the archive member
           # list in a GNU make response file instead.
-          ar_match = re.search(r"(?m)^cmd_ar_builtin\s*=.*$", s)
+          ar_match = re.search(r"cmd_ar_builtin\s*=.*", s)
           if not ar_match:
               raise SystemExit("Could not locate cmd_ar_builtin for archive response-file conversion")
           ar_new = "cmd_ar_builtin = $(file >$@.rsp,$(real-prereqs)) rm -f $@; trap 'rm -f $@.rsp' EXIT; $(AR) cDPrST $@ @$@.rsp"
