@@ -3,7 +3,6 @@ name: SynThink 5.4 Beryllium reference-matched build
 on:
   workflow_dispatch:
   push:
-  push:
     branches: [main, fix/hydra-stock-display-baseline]
     paths:
       - ".github/workflows/build.yml"
