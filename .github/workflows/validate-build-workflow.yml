@@ -1,0 +1,27 @@
+name: Validate SynThink build workflow syntax
+
+on:
+  push:
+    branches: [fix/hydra-stock-display-baseline]
+    paths:
+      - ".github/workflows/build.yml"
+      - ".github/workflows/validate-build-workflow.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+      - name: Parse YAML and validate GitHub Actions schema
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/build.yml"); puts "YAML syntax OK"'
+          curl --fail --location --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/actionlint" actionlint
+          "$RUNNER_TEMP/actionlint/actionlint" -color .github/workflows/build.yml
