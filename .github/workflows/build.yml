@@ -80,13 +80,12 @@ jobs:
 
           if 'compatible = "focaltech,focal";' not in data or 'compatible = "novatek,NVT-ts";' not in data:
               raise SystemExit("Expected FTS and NVT nodes are not both present in Beryllium DTS")
-          data = set_node_status(data, "novatek@62", "disabled" if variant == "FTS" else "okay")
-          data = set_node_status(data, "focaltech@38", "okay" if variant == "FTS" else "disabled")
-
-          # Keep the stock Beryllium DSI panel selector unchanged.
-          # FTS touchscreen controller and display panel are separate hardware nodes.
+          # Preserve the release DTS touchscreen node states for BOTH controllers.
+          # Do not disable Novatek when testing FocalTech (or vice versa): NVT is
+          # already known-good on the user's device and its boot/probe path must
+          # remain untouched. The drivers and stock Tianma DSI panel are retained.
           open(path, "w").write(data)
-          print(f"Selected {variant}: only its touchscreen node is enabled; stock DSI panel configuration is preserved.")
+          print(f"Preserved both release touchscreen DTS nodes (FTS + NVT); no controller is disabled. PANEL_VARIANT={variant} only controls FTS-specific optional AVDD handling.")
           PY
 
       - name: Patch FTS optional AVDD regulator handling
