@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 180
     env:
       SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
-      PANEL_VARIANT: FTS # Dedicated FTS validation build; switch back only after FTS touch works
+      PANEL_VARIANT: NVT # Preserve the known-good NVT boot and Akedore DT2W path by default
       NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
       NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
       BAKASU_COMMIT: ee6f4c6d95aceb355856382e933b796e32df47d1
@@ -80,12 +80,13 @@ jobs:
 
           if 'compatible = "focaltech,focal";' not in data or 'compatible = "novatek,NVT-ts";' not in data:
               raise SystemExit("Expected FTS and NVT nodes are not both present in Beryllium DTS")
-          # Preserve the release DTS touchscreen node states for BOTH controllers.
-          # Do not disable Novatek when testing FocalTech (or vice versa): NVT is
-          # already known-good on the user's device and its boot/probe path must
-          # remain untouched. The drivers and stock Tianma DSI panel are retained.
+          # The two controllers share the Beryllium IRQ/reset GPIOs. Build only
+          # one physical controller at a time. NVT is the known-good default;
+          # FTS is an explicit diagnostic selection, never the default boot path.
+          data = set_node_status(data, "novatek@62", "okay" if variant == "NVT" else "disabled")
+          data = set_node_status(data, "focaltech@38", "okay" if variant == "FTS" else "disabled")
           open(path, "w").write(data)
-          print(f"Preserved both release touchscreen DTS nodes (FTS + NVT); no controller is disabled. PANEL_VARIANT={variant} only controls FTS-specific optional AVDD handling.")
+          print(f"Selected {variant}: known-good NVT remains the default; FTS is isolated to an explicit FTS build. Stock Tianma DSI panel is unchanged.")
           PY
 
       - name: Patch FTS optional AVDD regulator handling
