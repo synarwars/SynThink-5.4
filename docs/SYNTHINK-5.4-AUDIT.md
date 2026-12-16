@@ -92,3 +92,14 @@ Correction committed to `fix/hydra-stock-display-baseline`:
 
 ## Rule for status updates
 Every material change should update this file and the CI artifacts. Record commit SHA, workflow run, exact job result, source archive SHA-256, and whether evidence is source-only, compile-only, or on-device. Never mark hardware behaviour as verified from source assertions or CI compilation alone.
+
+
+## Latest work after user clarification
+
+- Boot on the Linux 4.9-based ROM is treated as user-confirmed and established. Do not reopen generic boot compatibility as the primary task; preserve boot as a regression gate.
+- Main defects: FTS panel touch does not respond and system stutters.
+- Source review found the earlier supplied log labeled as FTS actually enumerated NVT PID 5907 / NVTCapacitiveTouchScreen. That log cannot validate FTS; FTS-specific runtime probe/input logs are required.
+- The existing FTS build selects `focaltech@38`, disables `novatek@62`, and requires `CONFIG_TOUCHSCREEN_FTS_MI=y`. It also applies optional-AVDD handling. These are build-time facts only.
+- Added read-only source audit `.github/scripts/audit_fts_panel.py` and an FTS-only CI step to report controller ID tokens (FT5452/FT8719), DTS compatible/status/regulators/IRQ/reset hints, firmware filename strings, and final config. The report explicitly distinguishes source tokens from actual runtime support.
+- Added audit output collection for `fts-panel-source-audit.txt` and performance symbol audit. This should identify whether FT5452/FT8719 support is absent or merely unverified before any driver edits.
+- Stuttering work is now profiling-first. Audit the added CPU input boost policy lifetime/hotplug behaviour, WALT/schedutil interaction, GPU devfreq, memory pressure and thermal throttling before tuning. Do not stack aggressive boosts or weaken thermal protection.
