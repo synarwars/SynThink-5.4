@@ -165,3 +165,13 @@ Both FTS and NVT jobs passed every applicable step, including NVT binding/wake p
 - The next failure was a stale case-sensitive grep assertion: the sampler documents `Does not change governors...` (capital D and plural), while workflow expected lowercase singular `does not change governor`. Both shell scripts passed `bash -n`; failure was only this text assertion.
 - Corrected workflow assertion to case-insensitive plural match: `grep -qi 'does not change governors' tools/synthink-stutter-sample.sh`.
 - Fix committed as `8fafd079ab2fcfa4d71a0ba238e76da80cb6ad0d`. Build #229 / syntax validation are the next required checks. Kernel source and panel drivers have not yet been reached by build #228.
+
+## Touchscreen reference cross-check — FT5452 / FT8719 and wake support
+
+External reference review (read-only; no touchscreen source changes):
+
+- Upstream FocalTech support explicitly distinguishes FT5452 (up to 5 touch points) from FT8719 (up to 10 touch points). The upstream patch series identifies FT8719 on the Xiaomi POCO F1 EBBG variant and FT5452 on Shift6mq. Reference: https://lkml.iu.edu/hypermail/linux/kernel/2405.2/04443.html
+- A later SDM845 device-tree correction explicitly warns that the Shift6mq controller is FT5452, not FT8719, and removes `wakeup-source` because it prevented regulators/IRQ from being disabled during suspend until low-power/tap-to-wake is actually implemented and tested. Reference: https://lkml.iu.edu/2510.2/10683.html
+- Therefore FT5452 and FT8719 support must remain separate, identified by real controller ID / panel-DT provenance. Do not infer physical controller from a generic FTS label or blindly transplant another device's DTS. Do not alter the already-fixed FTS/NVT driver implementation based only on these references.
+- DT2W/DT2S acceptance requires verifying the actual IRQ wake path, suspend/resume ordering, regulator state, panel power/hold sequence, and a physical wake/sleep test. A DTS `wakeup-source` property or successful compilation alone is not proof. Preserve normal deep-suspend power-down when gestures are disabled.
+- Source audit run #38 and build #229 are running against commit `8fafd079ab2fcfa4d71a0ba238e76da80cb6ad0d`; do not claim driver/build validation until their reports and artifacts complete.
