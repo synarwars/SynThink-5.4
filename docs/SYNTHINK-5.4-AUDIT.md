@@ -263,3 +263,26 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 
 - NVT and FTS source both expose a double-tap/wakeup gesture path and map the double-click gesture to a wake key; the existing DSI panel-hold/suspend hooks are present. The DT2W source integration audit passed.
 - DT2S (double-tap-to-sleep) is commonly a ROM/launcher action that turns the display off, not a touchscreen-controller firmware gesture. The kernel-side `double_tap` sysfs/common-ops nodes configure gesture state; they do not alone prove the ROM's DT2S action. Keep both drivers unchanged and verify DT2W wake plus DT2S screen-off/wake behaviour on the actual ROM.
+
+
+
+## 2026-12-16 — follow-up CI build #220 (run 49812556283)
+
+- GitHub Actions run: https://github.com/synarwars/SynThink-5.4/actions/runs/49812556283
+- Run conclusion: success. Both independent matrix jobs, `build (FTS)` and `build (NVT)`, completed successfully.
+- Each job passed source archive verification, touchscreen path selection, Beryllium configuration checks, platform configuration audit, kernel + DTB compilation, AnyKernel3 ZIP validation, diagnostic artifact upload and flashable ZIP artifact upload.
+- The NVT job correctly skipped the FTS-only optional AVDD patch and FTS controller audit; the FTS job executed those FTS-specific steps. Keep the two panel builds isolated.
+- LZ4 v1.11.1 upgrade step, in-tree API/callsite audit and 36-case upstream round-trip test passed in both jobs. Upstream release notes identify v1.11.1 as the point fix restoring safe legacy `LZ4_resetStreamHC()` behavior on dirty state; this does not replace kernel-side and device-side decompression testing.
+- BakaSU Linux 5.4 manual-hook integration and Neutron Clang 23.0.0git build passed. This is compile/config evidence only; Magisk, BakaSU manager, Resukisu, SELinux grants and module persistence remain separate runtime tests.
+- FTS/NVT gesture lifecycle source integration and the Beryllium DTBs compiled. DT2W/DT2S operation on physical panels is not certified by CI.
+- The workflow internally generates `Image.gz-dtb` for compile/package validation. Per user instruction, do not present it as a final deliverable yet.
+- Important scope note: this repository currently stores the audit and CI workflow; the kernel source archive is downloaded and checksum-verified by the workflow into the runner workspace. A green CI build therefore proves that the pinned external source built successfully, not that the full upstream kernel tree is version-controlled in this repository.
+
+### Next framework — runtime certification before tuning
+
+1. Freeze this successful FTS/NVT build as the compile baseline; do not modify the known-fixed FTS or NVT driver code without device logs proving a regression.
+2. Obtain separate FTS and NVT device evidence: controller identity, input-device registration, multitouch, IRQ, firmware selection, DT2W wake, DT2S screen-off, and repeated suspend/resume. Preserve the current FTS e10/FT8719 firmware mapping; do not infer that the e5/FT5452 firmware pairing is valid from its filename.
+3. Run root tests independently for Magisk and BakaSU/ReSukiSU. Verify install/update/uninstall, root grants, SELinux, boot persistence and module service execution. Do not claim compatibility from the AnyKernel installer bypass flag.
+4. Run controlled stutter A/B against the known-good baseline with one variable changed at a time. Capture frame-time/SurfaceFlinger, CPUFreq/scheduler, KGSL, PSI/zRAM, thermal and storage traces; do not stack CPU/GPU boosts or weaken thermal protection.
+5. Complete camera preview/capture/flash, USB MTP/PTP/ADB/OTG, charging/PD, memory-pressure/ZRAM, thermal-soak and cold/warm reboot tests.
+6. Only after those gates pass, prepare the final image/ZIP release. Do not claim a verified Linux 4.9-ROM boot for this new build until the user confirms an actual device boot; the earlier user-confirmed boot is a baseline, not proof for every later change.
