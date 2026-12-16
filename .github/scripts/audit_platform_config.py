@@ -26,7 +26,7 @@ groups = {
         "CPU_INPUT_BOOST": "n",
     },
     "Memory and compression": {
-        "SWAP": "y", "ZRAM": "y", "ZSMALLOC": "y", "MEMCG_SWAP": "y",
+        "SWAP": "y", "ZRAM": "y", "ZSMALLOC": "y", "MEMCG": "y", "MEMCG_SWAP": "y",
         "LZ4_COMPRESS": "y", "LZ4_DECOMPRESS": "y", "CRYPTO_LZ4": "y",
         "ZRAM_WRITEBACK": "n",
     },
@@ -44,7 +44,8 @@ groups = {
     "USB and storage": {
         "USB": "y", "USB_DWC3": "y", "USB_DWC3_DUAL_ROLE": "y",
         "USB_DWC3_QCOM": "y", "USB_DWC3_MSM": "y", "TYPEC": "y",
-        "QPNP_USB_PDPHY": "y", "SCSI_UFSHCD": "y",
+        "QPNP_USB_PDPHY": "y", "EXTCON": "y", "EXTCON_QCOM_SPMI_MISC": "y",
+        "USB_QCOM_EMU_PHY": "y", "SCSI_UFSHCD": "y",
         "SCSI_UFSHCD_QTI": "y", "SCSI_UFS_QCOM": "y",
         "MMC_SDHCI_MSM": "y",
     },
@@ -64,6 +65,9 @@ groups = {
     "Root and modules": {
         "MODULES": "y", "MODULE_UNLOAD": "y", "SECURITY_SELINUX": "y",
         "KSU": "y", "KSU_MANUAL_HOOK": "y", "KSU_MULTI_MANAGER_SUPPORT": "y",
+        "KSU_MANUAL_HOOK_AUTO_SETUID_HOOK": "y",
+        "KSU_MANUAL_HOOK_AUTO_INITRC_HOOK": "y",
+        "KSU_MANUAL_HOOK_AUTO_INPUT_HOOK": "y",
     },
 }
 lines = [
