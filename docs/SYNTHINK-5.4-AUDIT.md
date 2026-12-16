@@ -179,3 +179,12 @@ The successful NVT and FTS build logs were reviewed beyond the Actions green sta
 - The source build uses a PERFORMANCE default governor according to the previous generated config audit, with WALT and schedutil support present. Do not switch governor blindly: compare frame-time/frequency/thermal traces first. A long sustained PERFORMANCE policy can increase heat and thermal throttling; adaptive schedutil/WALT may behave better or worse depending on the vendor integration.
 - Other reviewed compile warnings remain non-fatal but open for static review: LZ4 1.11.1 large-stack convenience API warnings and deprecated fast-decompress calls; filesystem style warnings; unused DSI label; static EXPORT_SYMBOL modpost warning.
 - Build #207 and its audit passed; the expanded FTS script runs #208/#209 were still in progress at the last check. Current branch update making CPU input boost opt-in will trigger another compile verification.
+
+
+## Scheduler baseline experiment — 2026-12-16
+
+- Found that the build workflow explicitly forced `CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y` and also explicitly enabled `CONFIG_CPU_INPUT_BOOST`, overriding the earlier opt-in Kconfig default. That meant the previous change to make input boost optional had not actually disabled it in the built kernel.
+- Corrected the workflow on the integration branch (commit `4313ceb`): default governor is now explicitly `schedutil`; WALT scheduler support and the optional WALT governor remain available; experimental CPU input boost is explicitly disabled. Build assertions require schedutil selected, performance governor unset, and CPU input boost unset.
+- Rationale: a continuously active high minimum-frequency vote plus PERFORMANCE policy can raise heat and contribute to thermal cycling. This is a plausible stutter contributor, not confirmed root cause. Schedutil is a conservative adaptive baseline for controlled comparison; no universal performance improvement is claimed.
+- The build workflow was restored from the last known-good complete revision after an intermediate editing operation corrupted its YAML tail. The final file is back to a complete 1,699-line workflow with only the intended governor/boost changes. Commit `4313ceb` has new NVT/FTS build run `217`, YAML/actionlint validation run `44`, and FTS audit run `31` in progress.
+- Keep FTS/NVT driver sources unchanged. User confirms FTS touch is safe on build #207.
