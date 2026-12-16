@@ -8,6 +8,7 @@ on:
       - ".github/workflows/build.yml"
       - ".github/scripts/add_walt_governor.py"
       - ".github/scripts/add_cpu_input_boost.py"
+      - ".github/scripts/apply_gpu_profile.py"
       - ".github/scripts/cpu_input_boost.c"
       - ".github/scripts/audit_fts_panel.py"
       - ".github/scripts/audit_nvt_panel.py"
@@ -29,9 +30,11 @@ jobs:
       fail-fast: false
       matrix:
         panel_variant: [NVT, FTS]
+        gpu_profile: [stock596, oc710]
     env:
       SOURCE_URL: https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip
       PANEL_VARIANT: ${{ matrix.panel_variant }}
+      GPU_PROFILE: ${{ matrix.gpu_profile }}
       NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/26052026/neutron-clang-26052026.tar.zst
       NEUTRON_SHA256: e1b7c6aa15f97b51632806e51874b61946ff3c4537b3be951a77d96b379a39a3
       BAKASU_COMMIT: ee6f4c6d95aceb355856382e933b796e32df47d1
@@ -563,6 +566,7 @@ jobs:
           export PATH="$RUNNER_TEMP/toolchains/neutron-clang/bin:$PATH"
           mkdir -p out
           make O=out ARCH=arm64 SUBARCH=arm64 CC=clang LD=ld.lld LOCALVERSION="$LOCALVERSION" vendor/hydra_defconfig 2>&1 | tee "$RUNNER_TEMP/configure.log"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/apply_gpu_profile.py" "$ROOT" "$GPU_PROFILE"
           # Apply requested performance options only when the exact symbol exists
           # in this source tree; record absent options instead of silently guessing.
           python3 - "$ROOT" "$RUNNER_TEMP" <<'PY'
@@ -804,7 +808,7 @@ jobs:
           ! grep -Fq 'grep -Fq' "$AK3/anykernel.sh"
           ! grep -Fq 'Hydra-Kernel' "$AK3/anykernel.sh"
           cp "$IMAGE" "$AK3/Image.gz-dtb"
-          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
+          (cd "$AK3" && zip -r9 "$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-${GPU_PROFILE}-AnyKernel3.zip" . -x ".git/*" "README.md" "*.git*")
           unzip -t "$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip" | tail -n 2
           ZIP="$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip"
           ZIP_ENTRIES="$(unzip -Z1 "$ZIP")"
@@ -868,6 +872,7 @@ jobs:
           cp "$RUNNER_TEMP/nvt-panel-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-source.sha256" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/performance-symbol-audit.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/gpu-profile-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/panel-touch-gpu-audit.txt" "$OUT/" 2>/dev/null
@@ -885,6 +890,7 @@ jobs:
             echo "Neutron toolchain: 26052026 / Clang 23.0.0git / LLVM c437052c0a473ebf4880947b1c70e0745acd1ee6"
             echo "Root: BakaSU commit ${BAKASU_COMMIT}, built-in with Linux 5.4 manual hooks"
             echo "Kernel release: 5.4.302-SynThink"
+            echo "GPU profile: ${GPU_PROFILE:-unknown}"
             if [ -s "$OUT/SynThink-5.4.302-Beryllium-${PANEL_VARIANT}-AnyKernel3.zip" ]; then
               echo "AnyKernel3 ZIP created and archive-checked; on-device flash/boot not verified."
             else
@@ -897,7 +903,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-build-diagnostics
+          name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-${{ matrix.gpu_profile }}-build-diagnostics
           path: ${{ runner.temp }}/synthink-output/
           if-no-files-found: warn
           retention-days: 14
@@ -906,7 +912,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-FLASHABLE
+          name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-${{ matrix.gpu_profile }}-FLASHABLE
           path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-AnyKernel3.zip
           if-no-files-found: error
           retention-days: 14
