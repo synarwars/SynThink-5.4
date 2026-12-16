@@ -10,6 +10,7 @@ on:
       - ".github/scripts/add_cpu_input_boost.py"
       - ".github/scripts/cpu_input_boost.c"
       - ".github/scripts/patch_fts_optional_avdd.py"
+      - ".github/scripts/audit_fts_panel.py"
 
 permissions:
   contents: read
