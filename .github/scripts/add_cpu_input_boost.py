@@ -49,6 +49,7 @@ required = (
     "freq_qos_remove_request", "INPUT_BOOST_DURATION_MS 120",
     "INPUT_BOOST_DEBOUNCE_MS 30", "input_register_handler",
     "input_unregister_handler", "policy->cpuinfo.max_freq",
+    "ABS_MT_POSITION_X", "ABS_X", "dev->absbit", "has_keys",
 )
 for token in required:
     if token not in c:
