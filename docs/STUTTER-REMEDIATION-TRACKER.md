@@ -141,3 +141,11 @@ CI:
 - Latest branch head at documentation update: 1e7add33a42acd615425d2b0465ab3096f5a2eff.
 
 Do not describe this experiment as a proven smoothness fix until the four builds pass and same-ROM device A/B measurements show lower touch-to-response latency, better frame-time consistency and no thermal regression. FTS/NVT and bootanimation remain protected. Standalone Image.gz remains deferred.
+
+
+### Input event scope hardening
+
+Before accepting the latency candidate, the input-boost handler was narrowed to attach only to devices exposing touchscreen absolute axes (ABS_MT_POSITION_X or ABS_X) or key events. It now rejects generic absolute sensor devices such as accelerometers/gyroscopes, preventing their periodic SYN_REPORT traffic from repeatedly requesting CPU boosts in the background. The integration script asserts these filters are present. This changes only the separate CPUFreq helper; FTS/NVT driver code and DT2W paths remain unchanged.
+
+- Build #244 (run 49873793592) was already running before this filter commit and is useful as an initial compile check, but it contains the earlier broad input-device match.
+- Build #245 (run 49874068318) was queued from the filtered driver commit. It is the candidate to evaluate after all CI jobs complete.
