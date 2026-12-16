@@ -111,3 +111,18 @@ Use Android's frame-pipeline and jitter methodology rather than speculative gove
 Commit `04488b2646a120cb7633ce53021d18431700ed3d` removes CI-only edits to FTS/NVT driver source and DT2W panel-hold insertion. The workflow now snapshots all files under `drivers/input/touchscreen` from the pinned source archive and verifies their SHA-256 hashes before compilation. A read-only NVT source audit is also included. DTS node selection remains isolated per FTS/NVT build to avoid enabling both controllers that share GPIO resources.
 
 Workflow syntax validation #52 passed. Build #230 and FTS source audit #39 were still running at the time this note was added; wait for completion before treating this revision as a validated candidate.
+
+
+## Runtime regression reported by user — 2026-12-16
+
+The latest flashed kernel reportedly reaches the ROM splash screen, then hangs there after about five minutes; scroll stutter is worse than the prior baseline. The exact ZIP/commit is not yet known, so no single subsystem is identified as root cause. Treat that candidate as failed for daily use/game workloads.
+
+A new read-only collector is available at `tools/synthink-boot-diagnostic.sh`. Run from a rooted shell after the failure/reboot:
+
+```sh
+su -c 'sh tools/synthink-boot-diagnostic.sh /data/local/tmp/synthink-failure'
+```
+
+Share the resulting tar.gz only after reviewing/redacting private log contents. Priority files are pstore/ramoops or last_kmsg, dmesg, all logcat buffers, identity/boot manifest, SurfaceFlinger latency, CPU/GPU frequencies, scheduler/IRQ stats, memory/ZRAM and thermal state.
+
+Do not flash the #229 candidate as a baseline: its CI pipeline made temporary touchscreen/panel-hold source edits. #230 has passed the new touchscreen source hash guard in both FTS and NVT jobs, but at the time of this update kernel/DTB compilation was still running and it has no device boot evidence. Keep schedutil as default, CPU Input Boost disabled and thermal limits unchanged. Tune one variable only after the exact artifact and failure logs are identified.
