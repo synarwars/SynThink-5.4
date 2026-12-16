@@ -106,3 +106,34 @@ Both FTS and NVT jobs passed every applicable step, including NVT binding/wake p
 - The Git repository currently contains the CI workflow, source-transformation/audit scripts, device diagnostic collector and documentation; the complete Linux kernel source tree is not checked in as a normal repository subdirectory.
 - CI downloads the pinned `source-5.4.302` release archive, verifies its SHA-256, then applies the workflow transformations in the runner's temporary workspace. Therefore source reproducibility depends on retaining the exact source release asset, checksum, toolchain pin and ordered patch scripts.
 - For the next framework phase, preserve a machine-readable patch manifest and per-patch before/after hashes (especially FTS/NVT and display), and archive the final transformed source diff with every candidate build. This makes the tested Linux 4.9 boot baseline reproducible and allows regressions to be bisected without changing the working panel drivers.
+
+
+## Next framework — reproducible build and stutter control (2026-12-16)
+
+### User direction
+- Treat the earlier successful Linux 4.9-ROM boot as the accepted compatibility baseline. Do not spend the next phase repeating a generic ROM compatibility audit; prioritize forward kernel work and regression prevention against that baseline.
+- Keep standalone `Image.gz` deferred.
+- Preserve the already-fixed FTS and NVT drivers; do not replace either driver. Keep FTS and NVT outputs as separate variants.
+
+### Implemented in repository
+- Added `.github/scripts/write_build_manifest.py` to generate a deterministic SHA-256 provenance record for the source archive, repository commit, workflow run, selected FTS/NVT variant, kernel config, image and critical touchscreen/display/LZ4/NTSYNC/scheduler source files.
+- Updated `.github/workflows/build.yml` to run the manifest generator for every panel variant and include `REPRODUCIBILITY-MANIFEST.txt` in the build diagnostics artifact. Missing source paths are marked explicitly rather than silently omitted.
+- The new manifest step is observational only: it does not modify kernel source, configuration, panel drivers or performance policy.
+
+### Validation status of this change
+- Repository script and workflow edits are committed on the active development branch.
+- A new GitHub Actions run triggered by this workflow change must pass both FTS and NVT jobs before the manifest feature is considered CI-validated.
+- The manifest makes build provenance easier to reproduce; it does not itself demonstrate a boot or stutter improvement.
+
+### Forward stuttering work order
+1. Keep schedutil as the controlled default, WALT support retained, and CPU Input Boost disabled until device frame-time evidence justifies enabling it.
+2. Use per-build manifests to compare config and source fingerprints before performance A/B tests.
+3. Add read-only runtime telemetry for frame timing, CPUFreq residency, scheduler load, KGSL/devfreq, PSI/vmstat, ZRAM, thermal and I/O. Avoid simultaneous tuning changes.
+4. Optimize only after identifying a repeatable bottleneck; preserve rollback to the confirmed working baseline.
+5. Continue independent FTS/NVT DT2W wake and DT2S screen-off validation without replacing their drivers.
+6. Complete runtime subsystem checks for memory/ZRAM, GPU/display, thermal, camera, USB transfer/OTG, charging and root features.
+
+### Current build evidence boundary
+- Previous run #225: FTS and NVT compile/package PASS.
+- Earlier user-confirmed build: boots on the Linux 4.9-based ROM.
+- Candidate #225 and subsequent builds: device boot/runtime results are not inferred from CI; record actual results when supplied by device testing.
