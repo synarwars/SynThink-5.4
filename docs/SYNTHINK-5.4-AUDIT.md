@@ -137,3 +137,10 @@ Both FTS and NVT jobs passed every applicable step, including NVT binding/wake p
 - Previous run #225: FTS and NVT compile/package PASS.
 - Earlier user-confirmed build: boots on the Linux 4.9-based ROM.
 - Candidate #225 and subsequent builds: device boot/runtime results are not inferred from CI; record actual results when supplied by device testing.
+
+
+### Stutter telemetry tooling added
+- Added `tools/synthink-stutter-sample.sh`, a read-only periodic sampler for CPUFreq, KGSL, memory/swap, ZRAM, PSI, thermal zones, SurfaceFlinger latency, scheduler stats and vmstat.
+- Added CI syntax/guard validation for both Android diagnostic shell scripts in the build workflow. The new sampler is included in the workflow push-path filter.
+- The sampler does not tune the device. It is intended to collect comparable baseline/candidate traces before any performance parameter is changed.
+- Validation state: shell syntax validation is queued with the workflow triggered by commit `c3f587db7a62aac3420316888210fa3decb4f1bc`; do not mark it CI-passed until the run completes.
