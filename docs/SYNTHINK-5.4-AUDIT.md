@@ -230,3 +230,13 @@ The user reports that the latest kernel build boots to the ROM splash screen but
 3. Compare the same workload and starting temperature against the user's previously confirmed Linux 4.9 booting baseline. Capture SurfaceFlinger frame latency, scheduler run-queue delays, IRQ/workqueue latency, KGSL frequency, memory pressure and thermal throttling.
 4. Keep CPU Input Boost disabled, schedutil default, thermal protection intact, and no GPU/CPU overclock until a controlled A/B test supports a change.
 5. Do not publish Image.gz or label any ZIP as daily/game-ready until the device remains stable through extended idle, scroll, camera, USB/data, charging and thermal tests.
+
+
+## Build #231/#232 scheduler-audit failure and correction — 2026-12-16
+
+- Build #231 (run 49833013970, commit `7679303643e2c63cadd7b7ddc3096069704d1b89`) and #232 (run 49833055464, commit `a24de0dc15a25070762fc5b95c124f5d47604792`) failed before kernel configuration/compilation in the same audit step.
+- Exact cause from the Actions log: the audit unconditionally required `kernel/sched/cpufreq_walt.c`, but that file does not exist in the pinned source archive. The stock `kernel/sched/cpufreq_schedutil.c`, `kernel/sched/sched.h`, and `kernel/sched/walt/` directory do exist. This was a false assumption in the audit, not a kernel compiler failure.
+- Corrected in commit `9dd12c3fd7776eb884c3ce2552f18d10ad33402f`: audit now requires stock scheduler headers/schedutil source, records whether a standalone WALT governor file exists, and does not fail merely because it is absent. It does not inject WALT or alter governor/input-boost config.
+- Build #233 (run 49834774332), FTS audit #42 (49834774300) and workflow validation #55 (49834774280) were queued on the corrected commit at the time of this update.
+- User reports a flashed candidate hangs at the ROM splash after approximately five minutes and has much worse scroll stutter plus severe touch/app-launch delay. The exact flashed artifact and commit are not yet identified. Mark that candidate as rejected for daily use; do not conflate this runtime report with the separate CI audit failure.
+- No evidence currently establishes whether the runtime hang is watchdog/reset, display pipeline, thermal, memory pressure, storage/I/O, root integration or another cause. Obtain pstore/ramoops/last_kmsg and logcat/dmesg from the affected device before attributing cause.
