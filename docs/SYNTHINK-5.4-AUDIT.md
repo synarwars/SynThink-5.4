@@ -333,3 +333,21 @@ The user reports very severe stuttering and delayed touch/app-launch response on
 
 ### Status clarification
 The current branch contains audit/diagnostic tooling and documentation, not the complete Linux kernel source tree. CI downloads the pinned source release and transforms it in a temporary runner workspace. LZ4 v1.11.1 is already integrated into that pipeline; actual kernel ZRAM operation still requires on-device verification. Magisk installer detection and BakaSU compilation are covered at source/build level, while Magisk/BakaSU/ReSukiSU runtime coexistence remains pending. Standalone Image.gz remains deferred.
+
+
+### CI artifact inspection — build #237 FTS diagnostics (2026-12-17)
+
+The uploaded diagnostics archive was inspected directly, including the generated `kernel.config`, build log, platform audit, FTS audit, LZ4 report and reproducibility manifest.
+
+- The generated kernel config is preemptible (`CONFIG_PREEMPT=y`), WALT scheduler enabled, PSI enabled, HRTICK enabled, high-resolution timers enabled, `HZ=250`, and schedutil selected as the default CPUFreq governor.
+- BFQ, mq-deadline and mq-kyber are enabled. ZRAM/zsmalloc, LZ4 compression/decompression, Qualcomm KGSL/Adreno devfreq, TSENS/QTI thermal controls, UFS, DWC3/Type-C, Qualcomm charging/fuel-gauge and IOMMU/interconnect options are enabled in the generated config.
+- The build log confirms compilation of the Qualcomm `techpack/camera` source into its built-in archive. This is compile evidence only; camera sensor probe, preview, capture and flash still require device tests.
+- The FTS source audit reports both FT5452 and FT8719 updater registration and the configured firmware payloads. This remains read-only evidence; do not alter FTS/NVT code or flash firmware based only on filename mapping.
+- The LZ4 report confirms the pinned v1.11.1 userspace round-trip test and kernel callsite audit. It does not replace a live ZRAM stress test.
+- Debug-related symbols such as `CONFIG_SCHEDSTATS=y`, `CONFIG_SCHED_DEBUG=y` and `CONFIG_SLUB_DEBUG=y` are enabled in #237. They are inherited config facts, not yet proven causes of jank; compare against the known-good kernel before disabling any of them.
+
+### Exact config comparison correction
+
+A direct symbol-by-symbol comparison of the #203 and #237 FTS `kernel.config` files found exactly six differing Kconfig symbols. Block scheduler selections (BFQ, mq-deadline and mq-kyber), preemption mode, HZ, ZRAM, GPU, thermal and the other audited platform symbols are the same. The relevant UI-latency candidates are therefore the default CPUFreq governor and the optional CPU input boost; the WALT CPUFreq governor was compiled in #203 but was not selected as its default. NTSYNC was present as a module in #203 and absent in #237, but it is not a likely explanation for general Android UI latency.
+
+No code-level tuning is justified until the input-boost implementation's CPUFreq policy/hotplug lifetime is checked and a same-ROM A/B trace is available.
