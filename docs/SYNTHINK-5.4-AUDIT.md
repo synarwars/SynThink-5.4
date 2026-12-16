@@ -188,3 +188,21 @@ The successful NVT and FTS build logs were reviewed beyond the Actions green sta
 - Rationale: a continuously active high minimum-frequency vote plus PERFORMANCE policy can raise heat and contribute to thermal cycling. This is a plausible stutter contributor, not confirmed root cause. Schedutil is a conservative adaptive baseline for controlled comparison; no universal performance improvement is claimed.
 - The build workflow was restored from the last known-good complete revision after an intermediate editing operation corrupted its YAML tail. The final file is back to a complete 1,699-line workflow with only the intended governor/boost changes. Commit `4313ceb` has new NVT/FTS build run `217`, YAML/actionlint validation run `44`, and FTS audit run `31` in progress.
 - Keep FTS/NVT driver sources unchanged. User confirms FTS touch is safe on build #207.
+
+
+## Deep configuration review from build #207 artifacts
+
+The full generated kernel `.config`, source/DTS audit archive and build log from successful build #207 were inspected (NVT configuration; FTS variant compiled separately in the same run):
+
+- **CPU/scheduler:** WALT, schedutil governor code, HRTICK, PSI and MSM performance hooks are present. Build #207 selected PERFORMANCE and enabled the experimental CPU input boost; this is the configuration being changed in build #217 to schedutil + boost disabled.
+- **Memory:** SWAP, ZRAM, ZSMALLOC, memory cgroups, memcg swap and PSI are enabled. ZRAM writeback is disabled. LZ4, LZO and ZSTD compression/decompression support are compiled; the selected active ZRAM algorithm and actual compression ratio must be checked on-device.
+- **Thermal:** thermal core, CPU thermal, devfreq thermal, TSENS, QTI thermal and QTI DCVS thermal limits are enabled. Thermal control must remain intact; do not disable thermal throttling or raise safety limits to mask stutter.
+- **GPU/display:** KGSL, Adreno 630 legacy SQE, Adreno-TZ and GPU bandwidth devfreq governors, DSI/DRM/panel stack, SDM845 display/GPU clock controllers, ARM SMMU and SDM845 interconnect support are enabled. Preserve the stock Tianma DSI panel default and existing display timings.
+- **USB/storage:** USB DWC3 dual-role, Qualcomm DWC3 integration, QUSB2/HSUSB PHY, Type-C, QPNP USB-PD PHY, UFS/QTI UFS and SDHCI/MMC paths are enabled. Type-C TCPM is not selected; validate actual role/PD negotiation and data transfer against the device's existing Qualcomm role-switch path.
+- **Charging/battery:** QPNP SMB2, QPNP fuel-gauge Gen3, SMB1355 slave charger, SPMI PMIC, battery profiles for E10 ATL/COS 4000mAh and DTS charger thermal-mitigation tables are present. Charging-current and thermal behaviour still require device-side checks.
+- **Camera:** media/V4L2/camera-support core and Beryllium camera sensor/flash/regulator DTS nodes are present. The generated config did not expose a clearly selected Qualcomm camera stack symbol in the checked set; camera driver ownership may be in ROM/vendor modules. Verify camera module loading, sensor probe, preview, capture, flash and suspend/resume before calling this area complete.
+- **Root:** KSU/BakaSU manual hooks, multi-manager support and module support are enabled in the kernel config. This does not prove Magisk, BakaSU manager or Resukisu root grants work on-device. AnyKernel's `NO_MAGISK_CHECK=1` only bypasses an installer check.
+- **LZ4:** kernel LZ4 compression/decompression and crypto LZ4 are enabled. The 36-case upstream userspace round-trip test passed, but ZRAM runtime algorithm selection and kernel ZRAM read/write stress remain open.
+- **Boot/DTB:** build #207 produced Image.gz-dtb plus five Beryllium DTBs and checked the appended FDT hashes. This is packaging/structure evidence, not a replacement for a device boot test. The user-confirmed boot on the Linux 4.9-based ROM remains the compatibility baseline.
+
+Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on build #217; zRAM algorithm/ratio and memory-pressure test; camera stack probe/capture; USB role/data/PD tests; charging and battery reporting; thermal soak; root manager tests; DT2W/DT2S on both physical panel variants. FTS touch is considered safe on build #207 per user confirmation; keep FTS/NVT driver code unchanged.
