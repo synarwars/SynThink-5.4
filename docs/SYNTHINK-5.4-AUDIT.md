@@ -351,3 +351,13 @@ The uploaded diagnostics archive was inspected directly, including the generated
 A direct symbol-by-symbol comparison of the #203 and #237 FTS `kernel.config` files found exactly six differing Kconfig symbols. Block scheduler selections (BFQ, mq-deadline and mq-kyber), preemption mode, HZ, ZRAM, GPU, thermal and the other audited platform symbols are the same. The relevant UI-latency candidates are therefore the default CPUFreq governor and the optional CPU input boost; the WALT CPUFreq governor was compiled in #203 but was not selected as its default. NTSYNC was present as a module in #203 and absent in #237, but it is not a likely explanation for general Android UI latency.
 
 No code-level tuning is justified until the input-boost implementation's CPUFreq policy/hotplug lifetime is checked and a same-ROM A/B trace is available.
+
+
+## Update — isolated CPU input latency and Adreno profiles (2026-12-17)
+
+- Added the existing bounded CPU Input Boost integration to the build pipeline and enabled its Kconfig symbol for the current diagnostic candidate only. The default governor remains schedutil; the boost does not change governors or thermal ceilings.
+- GPU profile selection is now guarded against malformed regex checks and verifies SDM845-v2 GPUCC rates, top OPP voltage-level/bus prerequisites and the 710 MHz VDD_GX_HIGH_L1 ceiling.
+- 596 MHz and 710 MHz are the only current selectable GPU top profiles. 800 MHz is blocked because the public SDM845-v2 GPUCC source tops out at 710 MHz; no PLL/voltage table was changed.
+- Corrected the flashable ZIP archive-check, report and artifact-upload paths so the selected GPU profile suffix is used consistently.
+- Rebuilt the workflow file from the last syntax-valid commit after detecting malformed YAML in the attempted update. A new validator run and the four-way build matrix are now running.
+- No FTS/NVT driver, firmware, IRQ, DT2W or bootanimation files were edited by this work.
