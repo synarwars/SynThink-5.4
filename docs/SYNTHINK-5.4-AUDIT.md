@@ -307,3 +307,29 @@ The user reports that the latest kernel build boots to the ROM splash screen but
 4. Preserve schedutil, CPU Input Boost disabled, stock thermal limits and no CPU/GPU overclock until data isolates a specific bottleneck.
 5. Continue Magisk/BakaSU manager runtime tests, camera sensor capture, USB MTP/PTP/OTG transfer integrity, charging/PD, long idle and sustained thermal tests.
 6. Keep standalone `Image.gz` deferred and do not merge PR #1 without explicit permission.
+
+
+## Follow-up — stutter regression analysis from Actions #203 vs #237 (2026-12-17)
+
+### New verified finding
+Reviewing the actual job logs (not only the config summaries) shows #203 integrated and enabled the bounded SynThink CPU input boost (120 ms QoS floor, 30 ms debounce), generated a separate WALT CPUFreq governor from the pinned target's schedutil source, and explicitly selected the performance default governor. #237 instead retained the in-tree schedutil default and WALT scheduler support, but had no CPU input boost integration and no generated WALT CPUFreq governor. PSI and SCHED_HRTICK remained enabled in both.
+
+The user reports very severe stuttering and delayed touch/app-launch response on the later candidate. This makes removal of the input QoS boost and the governor/default-policy change the first measurable non-touchscreen regression candidates. It does not establish causality. The performance governor may hide ramp latency while increasing sustained power/temperature and later throttling. Do not restore it as the daily default without an isolated A/B test.
+
+### Build #237 verification
+- Actions run 49836718807, commit 2ff78a7751f737e64aa0aa564e2a1a240c526465: both FTS and NVT CI jobs passed.
+- The touchscreen source hash guard passed in both jobs. The matching read-only FTS or NVT audit ran; the other was skipped by matrix design.
+- LZ4 1.11.1 userspace round-trip test passed 36 cases; kernel/DTB build and AnyKernel3 ZIP packaging passed.
+- BakaSU manual-hook integration compiled; Magisk detection is not explicitly disabled by the installer.
+- None of these CI checks establish device-side boot, frame pacing, root-manager behaviour, ZRAM runtime, thermal stability, camera operation, USB transfer integrity or charging behaviour.
+
+### Required isolated experiments
+1. Keep #237's schedutil configuration as the control.
+2. Build a diagnostic-only profile changing only CPU_INPUT_BOOST to enabled, retaining the existing 120 ms / 30 ms bounds and all other settings.
+3. If needed, separately test the default governor with input boost held constant. Capture temperature and frequency residency because performance can increase heat and throttle later.
+4. Keep FTS/NVT source, firmware, DTS electrical setup, IRQ and DT2W paths unchanged. Do not transplant #203's earlier touchscreen, panel-hold or ESD edits.
+5. Preserve the prior bootanimation fix. Do not change bootanimation assets, properties, services or related display paths.
+6. Require same-ROM device traces and repeatable A/B improvement before claiming a fix.
+
+### Status clarification
+The current branch contains audit/diagnostic tooling and documentation, not the complete Linux kernel source tree. CI downloads the pinned source release and transforms it in a temporary runner workspace. LZ4 v1.11.1 is already integrated into that pipeline; actual kernel ZRAM operation still requires on-device verification. Magisk installer detection and BakaSU compilation are covered at source/build level, while Magisk/BakaSU/ReSukiSU runtime coexistence remains pending. Standalone Image.gz remains deferred.
