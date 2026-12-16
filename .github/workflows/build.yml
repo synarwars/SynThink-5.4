@@ -13,6 +13,7 @@ on:
       - ".github/scripts/audit_fts_panel.py"
       - ".github/scripts/audit_lz4_calls.py"
       - ".github/scripts/audit_platform_config.py"
+      - ".github/scripts/patch_lz4_kernel_abi.py"
 
 permissions:
   contents: read
@@ -1050,6 +1051,15 @@ jobs:
           ! grep -q 'U32 const current' "$ROOT/lib/lz4/lz4.c"
           grep -q 'U32 const current' <(curl --fail --location --retry 5 --retry-all-errors "https://raw.githubusercontent.com/lz4/lz4/$REF/lib/lz4.c")
           sha256sum "$ROOT/lib/lz4/lz4.c" "$ROOT/lib/lz4/lz4.h" "$ROOT/lib/lz4/lz4_kern.c" | tee "$RUNNER_TEMP/lz4-source-sha256.txt"
+      - name: Restore Linux 5.4 LZ4 workspace ABI over upstream 1.11.1
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          SCRIPT="$RUNNER_TEMP/patch_lz4_kernel_abi.py"
+          BASE="https://raw.githubusercontent.com/synarwars/SynThink-5.4/fix/hydra-stock-display-baseline/.github/scripts"
+          curl --fail --location --retry 5 --retry-all-errors "$BASE/patch_lz4_kernel_abi.py" -o "$SCRIPT"
+          python3 "$SCRIPT" "$ROOT"
+
       - name: Audit in-tree LZ4 API callsites and deprecated interfaces
         run: |
           set -euxo pipefail
