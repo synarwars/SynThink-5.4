@@ -72,12 +72,12 @@ A fresh comparison of the actual Actions job logs for #203 and #237 found a conc
 | Item | Build #203 | Build #237 |
 |---|---|---|
 | WALT scheduler | enabled | enabled |
-| Separate WALT CPUFreq governor | generated from target schedutil source and compiled | not generated; pinned source has no standalone WALT governor |
+| Separate WALT CPUFreq governor | compiled as optional, but not selected as default | not generated; pinned source has no standalone WALT governor |
 | CPU input boost | integrated and enabled in .config | not integrated in current build pipeline; absent/disabled |
 | Input boost policy | 120 ms QoS floor, 30 ms debounce | none |
 | Default CPUFreq governor | performance | schedutil |
 | PSI / SCHED_HRTICK | enabled | enabled |
-| Block schedulers | BFQ, mq-deadline and mq-kyber symbols present in #203 config summary | not enough evidence in #237 summary to claim equivalent runtime selection |
+| Block schedulers | BFQ, mq-deadline and mq-kyber enabled | same symbols enabled; all other generated Kconfig symbols match #203 |
 
 This is a verified build-configuration difference, not proof of the stutter root cause. It gives two focused hypotheses: (1) removing the short input-triggered CPUFreq QoS vote may worsen immediate touch-to-CPU response; (2) changing the default governor from performance to schedutil may change ramp-up latency. The performance governor can also increase heat and later throttling, so it must not be blindly restored as the daily default.
 
