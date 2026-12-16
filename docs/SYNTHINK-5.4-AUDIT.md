@@ -175,3 +175,27 @@ External reference review (read-only; no touchscreen source changes):
 - Therefore FT5452 and FT8719 support must remain separate, identified by real controller ID / panel-DT provenance. Do not infer physical controller from a generic FTS label or blindly transplant another device's DTS. Do not alter the already-fixed FTS/NVT driver implementation based only on these references.
 - DT2W/DT2S acceptance requires verifying the actual IRQ wake path, suspend/resume ordering, regulator state, panel power/hold sequence, and a physical wake/sleep test. A DTS `wakeup-source` property or successful compilation alone is not proof. Preserve normal deep-suspend power-down when gestures are disabled.
 - Source audit run #38 and build #229 are running against commit `8fafd079ab2fcfa4d71a0ba238e76da80cb6ad0d`; do not claim driver/build validation until their reports and artifacts complete.
+
+
+## CI verification update — build #229 (2026-12-16)
+
+- Build run #229: https://github.com/synarwars/SynThink-5.4/actions/runs/49823051975 — PASS on tested workflow commit `8fafd079ab2fcfa4d71a0ba238e76da80cb6ad0d`.
+- Both isolated jobs completed successfully: FTS and NVT. Each passed source archive download/verification, config and platform audits, kernel + five Beryllium DTB compilation, NTSYNC module build, AnyKernel3 ZIP integrity/required-entry checks, and artifact upload.
+- Workflow syntax run #51: https://github.com/synarwars/SynThink-5.4/actions/runs/49823052155 — PASS.
+- FTS source audit run #38: https://github.com/synarwars/SynThink-5.4/actions/runs/49823052074 — PASS.
+- Artifacts: FTS flashable ZIP artifact ID `17013521133`; NVT flashable ZIP artifact ID `17013189198`. Diagnostics artifact IDs: FTS `17014490252`, NVT `17013254122`.
+- Important: the tested workflow commit is `8fafd079...`; current development branch head is newer, `2be5d215afeea90ca59f1de65e18a31b9db65239`. Do not attribute #229's build result to the newer head until it is rebuilt.
+- CI success is compile/package evidence only. No device boot, touchscreen operation, DT2W/DT2S, camera capture, USB transfer, charging, thermal stability, ZRAM behavior, or stutter A/B result is established by this run.
+
+## Touchscreen preservation policy — follow-up required
+
+A review of the current build workflow found that its temporary source transformation steps still modify touchscreen-related source during CI: the FTS optional-AVDD patch, NVT OF/IRQ-wake and suspend/resume patches, and shared panel-hold/DT2W helper insertion. This conflicts with the user's latest instruction to preserve the already-fixed FTS and NVT implementations and audit them only. The generated #229 artifacts therefore must not be treated as final untouched-driver candidates. Next workflow revision must remove touchscreen-driver mutation steps, retain read-only FTS/NVT source audits and separate DTS selection only where required to build the physical controller variant, then rebuild both variants and compare touchscreen-source hashes against the pinned source archive. Do not change firmware blobs or force a controller mapping.
+
+## Next engineering stage
+
+1. Make CI read-only with respect to FTS/NVT driver source and add a hash guard proving no touchscreen source file changes between source extraction and packaging.
+2. Expand FTS audit to report controller ID table, updater registration, firmware selection by project string, GPIO/IRQ/regulator/pinctrl and gesture suspend/resume paths. Keep FT5452 and FT8719 distinct; verify the physical panel before choosing firmware.
+3. Expand NVT audit to verify OF compatible matching, probe/input registration, gesture switch, IRQ wake reference balance, suspend/resume and panel power ordering without editing source.
+4. Continue the stutter-first framework: preserve the confirmed Linux 4.9 ROM boot baseline, collect matched telemetry, and tune one variable at a time. Keep CPU Input Boost disabled and thermal safeguards unchanged pending A/B evidence.
+5. Audit the camera vendor stack and runtime module/probe path separately from generic media/V4L2 config; complete USB/Type-C/PD, UFS, charging/fuel-gauge, thermal, GPU/display, ZRAM/swap and root runtime checks.
+6. Keep standalone `Image.gz` deferred. Do not merge PR #1 without explicit user approval.
