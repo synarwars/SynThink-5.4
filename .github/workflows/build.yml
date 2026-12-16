@@ -103,6 +103,13 @@ jobs:
           curl --fail --location --retry 5 --retry-all-errors "$BASE/patch_fts_optional_avdd.py" -o "$SCRIPT"
           python3 "$SCRIPT" "$ROOT"
 
+      - name: Audit FTS controller IDs, DTS electrical setup and build selection
+        if: env.PANEL_VARIANT == 'FTS'
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          python3 .github/scripts/audit_fts_panel.py "$ROOT" "$RUNNER_TEMP/fts-panel-source-audit.txt"
+
       - name: Integrate bounded SynThink CPU Input Boost for SDM845
         run: |
           set -euxo pipefail
@@ -1641,6 +1648,8 @@ jobs:
           cp "$RUNNER_TEMP/scheduler-audit/scheduler-symbol-index.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/fts-panel-source-audit.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/performance-symbol-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/panel-touch-gpu-audit.txt" "$OUT/" 2>/dev/null
