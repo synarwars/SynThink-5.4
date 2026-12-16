@@ -257,3 +257,12 @@ The user reports that the latest kernel build boots to the ROM splash screen but
 - Removed that override in commit `fc293eb35f336c164ffc6d911135860ad075c2d9` and added a packaging assertion that the override is absent. AnyKernel3's own Magisk detection path is now left enabled; it retains the existing boot ramdisk and handles Magisk-patched images using upstream logic.
 - BakaSU is still integrated using Linux 5.4 manual hooks, with `CONFIG_KSU`, `CONFIG_KSU_MANUAL_HOOK` and multi-manager support enabled. This is compile/config evidence; manager installation, su grants, modules and OTA/boot persistence still require device testing.
 - Build #230 ZIPs predate this Magisk installer correction. The next build will be the first CI candidate containing the change; do not treat it as runtime verified.
+
+
+## 2026-12-16 — Actions #225 reference and audit correction
+
+- User identified Actions build #225 as the problematic reference. The run is **completed/successful at CI level** for both FTS and NVT jobs (run ID 49813685427, source commit d2540b3e129bd4364d4973875d743d1918b49275). CI success does not establish on-device boot stability; the reported ~5-minute splash hang and severe input/scroll latency remain unresolved until runtime logs are collected.
+- Later candidate #236 (run ID 49835340091, commit d4a54e41e26de445c046c63e6d31d2e4ca71d9bb) failed at the platform-config audit before kernel compilation. The audit incorrectly required a standalone CONFIG_CPU_FREQ_GOV_WALT symbol although WALT is represented by CONFIG_SCHED_WALT in this source, and incorrectly treated an absent disabled CONFIG_CPU_INPUT_BOOST as a failure.
+- Corrected audit semantics: require SCHED_WALT, do not require a separate cpufreq WALT governor, and treat an absent bool option as disabled when the expected value is n. This changes CI validation only; it does not modify kernel drivers, touchscreen source, scheduler code, or runtime tuning.
+- FTS and NVT touchscreen source remains protected by the SHA-256 immutability gate. LZ4 v1.11.1 and its Linux 5.4 compatibility checks remain in the build workflow.
+- Next gate: rerun both FTS/NVT builds; require config audit, touchscreen immutability, kernel+DTB compilation, packaging and artifact integrity to pass before producing a candidate ZIP. Do not claim daily/game stability without device tests.
