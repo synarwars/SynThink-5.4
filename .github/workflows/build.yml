@@ -14,6 +14,7 @@ on:
       - ".github/scripts/audit_lz4_calls.py"
       - ".github/scripts/audit_platform_config.py"
       - ".github/scripts/patch_lz4_kernel_abi.py"
+      - ".github/scripts/write_build_manifest.py"
 
 permissions:
   contents: read
@@ -1661,6 +1662,15 @@ jobs:
             echo "ZIP integrity and each required installer/kernel entry are checked individually in CI."
             echo "On-device flashing and successful boot remain unverified."
           } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
+
+      - name: Generate per-variant reproducibility manifest
+        if: always()
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/synthink-output"
+          mkdir -p "$OUT"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/write_build_manifest.py" "$ROOT" "$OUT" "$PANEL_VARIANT" "${SOURCE_SHA256:-unavailable}" | tee "$RUNNER_TEMP/reproducibility-manifest.log"
 
       - name: Collect kernel outputs and build report
         if: always()
