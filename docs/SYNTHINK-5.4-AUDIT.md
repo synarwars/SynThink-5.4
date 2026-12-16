@@ -239,3 +239,6 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 
 
 - Expanded the platform audit to require MEMCG, Qualcomm USB extcon/EMU PHY and all three BakaSU automatic manual-hook modes (setuid, init.rc, input) in addition to KSU multi-manager and SELinux (commit `1ba547b`). This catches missing Android memory/USB integration and incomplete root-hook config rather than merely checking `CONFIG_KSU=y`.
+
+
+- Expanded the platform config audit again (commit `d0c8030`) to verify Android Binder/BinderFS, ashmem, ION/Qualcomm heaps, EXT4/F2FS/FUSE/OverlayFS/TMPFS/EROFS, filesystem encryption, dm-verity/dm-crypt, cgroups/cgroup BPF and preemption support. These are part of the Android ROM boot/storage contract, not optional performance tweaks.
