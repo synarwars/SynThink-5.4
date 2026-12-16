@@ -151,3 +151,14 @@ Every material change should update this file and the CI artifacts. Record commi
 - The FTS source-audit script has been expanded to inspect the runtime ID map, both updater registrations and ctype values, firmware file presence/size, build config, DTS and gesture/auto-upgrade switches. Commits `e3f878d` and `d6f799b` update/fix the script; validation is running in Actions runs `49809245857` and `49809273942`.
 - Performance config currently reports `CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y`, WALT, schedutil, PSI, ZRAM, swap, KGSL and thermal enabled. Do not change the default governor or stack extra boosts without on-device latency, frequency, thermal and battery measurements; performance governor may contribute to heat/thermal cycling depending on policy and device configuration.
 - No on-device boot, FTS touch, NVT/FTS DT2W/DT2S, Magisk/BakaSU/Resukisu, camera, USB, charging, memory-pressure or thermal-soak test has been performed by CI. Preserve the user-confirmed Linux 4.9-ROM boot baseline and require regression confirmation after installation.
+
+
+## Compile-log review — warnings that need follow-up
+
+The successful NVT and FTS build logs were reviewed beyond the Actions green status:
+
+- Both variants report five pre-existing C/Clang style warnings in filesystem code, an unused DSI label, and a static EXPORT_SYMBOL modpost warning. They do not stop the build; assess only if runtime symptoms point to those paths.
+- BakaSU prints `ksu_handle_post_execve hook not found` from its compatibility layer. The mandatory manual-hook checker separately reports `ksu_handle_execveat`, `ksu_handle_faccessat`, `ksu_handle_stat`, `ksu_handle_newfstat_ret`, `ksu_handle_fstat64_ret`, and `ksu_handle_sys_reboot` found. The post-execve message is not by itself proof of a missing required hook; confirm the pinned BakaSU 5.4 no-post-execve compatibility path and test root escalation on device.
+- LZ4 1.11.1 emits stack-frame warnings of 16,496 bytes for legacy convenience compressor APIs, and deprecation warnings for `LZ4_decompress_fast*` calls in the kernel wrapper. Build still passes, but these need call-site and kernel-stack review before claiming the LZ4 integration is fully audited. Do not silence warnings or change API semantics blindly. Determine whether the large-stack convenience functions are called by any kernel path; if so, migrate to caller-provided extState/heap-safe use. Check the exact decompressor contract and compressed-size availability before replacing deprecated APIs with safe variants.
+- The compile logs are warnings-only; no compiler errors or undefined references were detected, and both jobs exited successfully.
+- Latest expanded FTS audit script runs `49809245857` and `49809273942` were still in progress at the last check. Their resulting `fts-panel-source-audit.txt` must be reviewed before considering the script validated.
