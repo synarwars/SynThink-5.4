@@ -15,12 +15,12 @@ if not (root / "include/linux/lz4.h").is_file():
     raise SystemExit("missing Linux LZ4 compatibility header")
 
 apis = {
-    "LZ4_compress_default": re.compile(r"\\bLZ4_compress_default\\s*\\("),
-    "LZ4_compress_fast": re.compile(r"\\bLZ4_compress_fast\\s*\\("),
-    "LZ4_compress_destSize": re.compile(r"\\bLZ4_compress_destSize\\s*\\("),
-    "LZ4_decompress_fast": re.compile(r"\\bLZ4_decompress_fast\\s*\\("),
-    "LZ4_decompress_fast_continue": re.compile(r"\\bLZ4_decompress_fast_continue\\s*\\("),
-    "LZ4_decompress_fast_usingDict": re.compile(r"\\bLZ4_decompress_fast_usingDict\\s*\\("),
+    "LZ4_compress_default": re.compile(r"\bLZ4_compress_default\s*\("),
+    "LZ4_compress_fast": re.compile(r"\bLZ4_compress_fast\s*\("),
+    "LZ4_compress_destSize": re.compile(r"\bLZ4_compress_destSize\s*\("),
+    "LZ4_decompress_fast": re.compile(r"\bLZ4_decompress_fast\s*\("),
+    "LZ4_decompress_fast_continue": re.compile(r"\bLZ4_decompress_fast_continue\s*\("),
+    "LZ4_decompress_fast_usingDict": re.compile(r"\bLZ4_decompress_fast_usingDict\s*\("),
 }
 skip_parts = {".git", "out", "Documentation", "tools"}
 implementation = {
@@ -51,7 +51,7 @@ for path in root.rglob("*"):
                     # Definitions and symbol exports are not caller sites.
                     if rels == "lib/lz4/lz4_kern.c" and "EXPORT_SYMBOL" in line:
                         continue
-                    if rels == "lib/lz4/lz4.c" and re.search(r"^\\s*(?:int|void)\\s+" + re.escape(name) + r"\\s*\\(", line):
+                    if rels == "lib/lz4/lz4.c" and re.search(r"^\s*(?:int|void)\s+" + re.escape(name) + r"\s*\(", line):
                         continue
                     if rels.endswith("lz4.h"):
                         continue
@@ -76,5 +76,5 @@ deprecated = sum(len(hits[name]) for name in (
 ))
 report.append("Deprecated fast-decompress callsites outside implementation/header: " + str(deprecated))
 report.append("Large-stack convenience wrappers are present upstream; use the callsite list above to establish whether any kernel caller reaches them.")
-out.write_text("\\n".join(report) + "\\n")
+out.write_text("\n".join(report) + "\n")
 print(out.read_text())
