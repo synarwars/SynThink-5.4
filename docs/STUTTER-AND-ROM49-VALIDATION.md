@@ -104,3 +104,10 @@ The workflow review also found temporary CI edits to FTS/NVT driver source and D
 ## Stuttering investigation reference update
 
 Use Android's frame-pipeline and jitter methodology rather than speculative governor/clock changes: capture UI-thread/RenderThread/SurfaceFlinger/display events, scheduler runnable delays and blocked reasons, KGSL/MDSS tracepoints, IRQ/workqueue latency, memory/page-cache pressure, and thermal/frequency state under a repeatable workload. Android's documentation emphasizes identifying the delayed stage in the frame pipeline and notes that workqueue latency, preemption-disabled regions, page-cache thrashing and scheduler placement can cause jank. References: https://source.android.com/docs/core/tests/debug/eval_perf and https://source.android.com/docs/core/tests/debug/jank_jitter.
+
+
+## Touchscreen-preserving build revision
+
+Commit `04488b2646a120cb7633ce53021d18431700ed3d` removes CI-only edits to FTS/NVT driver source and DT2W panel-hold insertion. The workflow now snapshots all files under `drivers/input/touchscreen` from the pinned source archive and verifies their SHA-256 hashes before compilation. A read-only NVT source audit is also included. DTS node selection remains isolated per FTS/NVT build to avoid enabling both controllers that share GPIO resources.
+
+Workflow syntax validation #52 passed. Build #230 and FTS source audit #39 were still running at the time this note was added; wait for completion before treating this revision as a validated candidate.
