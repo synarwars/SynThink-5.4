@@ -122,9 +122,19 @@ static int input_boost_connect(struct input_handler *handler,
 			       const struct input_device_id *id)
 {
 	struct input_handle *handle;
+	bool is_touchscreen, has_keys;
 	int ret;
 
-	if (!test_bit(EV_ABS, dev->evbit) && !test_bit(EV_KEY, dev->evbit))
+	/*
+	 * Attach only to touch-capable absolute devices or key devices.
+	 * Do not subscribe to accelerometers, gyroscopes or other sensor
+	 * input devices that can emit SYN_REPORT continuously in the background.
+	 */
+	is_touchscreen = test_bit(EV_ABS, dev->evbit) &&
+		(test_bit(ABS_MT_POSITION_X, dev->absbit) ||
+		 test_bit(ABS_X, dev->absbit));
+	has_keys = test_bit(EV_KEY, dev->evbit);
+	if (!is_touchscreen && !has_keys)
 		return -ENODEV;
 
 	handle = kzalloc(sizeof(*handle), GFP_KERNEL);
