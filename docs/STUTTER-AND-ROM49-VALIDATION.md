@@ -126,3 +126,10 @@ su -c 'sh tools/synthink-boot-diagnostic.sh /data/local/tmp/synthink-failure'
 Share the resulting tar.gz only after reviewing/redacting private log contents. Priority files are pstore/ramoops or last_kmsg, dmesg, all logcat buffers, identity/boot manifest, SurfaceFlinger latency, CPU/GPU frequencies, scheduler/IRQ stats, memory/ZRAM and thermal state.
 
 Do not flash the #229 candidate as a baseline: its CI pipeline made temporary touchscreen/panel-hold source edits. #230 has passed the new touchscreen source hash guard in both FTS and NVT jobs, but at the time of this update kernel/DTB compilation was still running and it has no device boot evidence. Keep schedutil as default, CPU Input Boost disabled and thermal limits unchanged. Tune one variable only after the exact artifact and failure logs are identified.
+
+
+## New CI false-negative and runtime symptoms — 2026-12-16
+
+Build #231 and #232 both stopped before compilation because the scheduler audit incorrectly required a standalone `kernel/sched/cpufreq_walt.c` file absent from the pinned source archive. The stock schedutil and scheduler files exist; this was an audit assumption, not a compiler failure. Commit `9dd12c3fd7776eb884c3ce2552f18d10ad33402f` fixes the audit to record the missing standalone WALT file without failing and leaves stock governor/input-boost configuration unchanged. Build #233 and workflow validation #55 are queued.
+
+Separately, the user reports a device-side regression: splash hang after about five minutes, much worse scroll stutter, and delayed touch/app launches. Exact flashed ZIP/build identity is not yet known. Reject that candidate for daily use. Collect pstore/ramoops or `/proc/last_kmsg`, `dmesg`, all logcat buffers, boot identity, SurfaceFlinger latency, CPU/GPU frequency, thermal, scheduler/IRQ and memory/ZRAM telemetry. Avoid speculative overclock, governor or thermal changes until the exact build and logs are available.
