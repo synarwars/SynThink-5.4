@@ -104,16 +104,6 @@ jobs:
           curl --fail --location --retry 5 --retry-all-errors "$BASE/patch_fts_optional_avdd.py" -o "$SCRIPT"
           python3 "$SCRIPT" "$ROOT"
 
-      - name: Audit FTS controller IDs, DTS electrical setup and build selection
-        if: env.PANEL_VARIANT == 'FTS'
-        run: |
-          set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          SCRIPT="$RUNNER_TEMP/audit_fts_panel.py"
-          BASE="https://raw.githubusercontent.com/synarwars/SynThink-5.4/fix/hydra-stock-display-baseline/.github/scripts"
-          curl --fail --location --retry 5 --retry-all-errors "$BASE/audit_fts_panel.py" -o "$SCRIPT"
-          python3 "$SCRIPT" "$ROOT" "$RUNNER_TEMP/fts-panel-source-audit.txt"
-
       - name: Integrate bounded SynThink CPU Input Boost for SDM845
         run: |
           set -euxo pipefail
@@ -1403,6 +1393,16 @@ jobs:
           else
             echo "Dedicated QCOM PON reset driver not enabled; msm-poweroff path remains selected."
           fi
+
+      - name: Audit FTS controller IDs, DTS electrical setup and build selection
+        if: env.PANEL_VARIANT == 'FTS'
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          SCRIPT="$RUNNER_TEMP/audit_fts_panel.py"
+          BASE="https://raw.githubusercontent.com/synarwars/SynThink-5.4/fix/hydra-stock-display-baseline/.github/scripts"
+          curl --fail --location --retry 5 --retry-all-errors "$BASE/audit_fts_panel.py" -o "$SCRIPT"
+          python3 "$SCRIPT" "$ROOT" "$RUNNER_TEMP/fts-panel-source-audit.txt"
 
       - name: Isolate genksyms input and capture parser failures
         run: |
