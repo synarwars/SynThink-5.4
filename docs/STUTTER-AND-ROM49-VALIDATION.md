@@ -80,3 +80,16 @@ Do not publish a final boot image until the device gates above are recorded. Sta
 Every FTS/NVT build now generates `REPRODUCIBILITY-MANIFEST.txt` in its diagnostics artifact. It records the source archive SHA-256, repository commit, Actions run, selected panel variant, kernel config hash, Image.gz-dtb hash and hashes for selected touchscreen, display, LZ4, NTSYNC and scheduler files. This is a provenance aid for comparing stutter-test candidates and preserving the confirmed boot baseline; it is not a performance result.
 
 The ROM Linux 4.9 boot baseline is accepted per user confirmation. Do not repeat generic compatibility auditing as the next task. Continue forward with controlled stutter telemetry and one-variable-at-a-time tuning, preserving the existing FTS/NVT implementations. Keep CPU Input Boost disabled until repeatable frame-time measurements show a benefit without thermal or battery regression.
+
+
+## Periodic read-only telemetry sampler
+
+Added `tools/synthink-stutter-sample.sh` for controlled on-device A/B runs. Example (as root):
+
+```sh
+su -c 'sh tools/synthink-stutter-sample.sh 120 /data/local/tmp/synthink-candidate-run1'
+```
+
+It samples CPUFreq, KGSL frequency, MemAvailable/SwapFree, ZRAM stats, maximum thermal-zone reading and PSI once per second; every five seconds it snapshots SurfaceFlinger latency, `/proc/stat`, `/proc/schedstat` and `/proc/vmstat`. It records kernel/ROM identity and relevant kernel warnings in a summary, then creates a tar.gz archive. The sampler is read-only: it does not change governor, clocks, thermal limits, ZRAM, display mode or touch settings.
+
+For a meaningful comparison, run the same duration/workload/graphics mode and starting temperature on the known-good baseline and candidate, then compare frame timestamps and CPU/GPU/memory/thermal traces. The script collects telemetry; it does not automatically declare a kernel smooth or stutter-free.
