@@ -149,3 +149,11 @@ Before accepting the latency candidate, the input-boost handler was narrowed to 
 
 - Build #244 (run 49873793592) was already running before this filter commit and is useful as an initial compile check, but it contains the earlier broad input-device match.
 - Build #245 (run 49874068318) was queued from the filtered driver commit. It is the candidate to evaluate after all CI jobs complete.
+
+
+### Follow-up CI matrix with handler filter assertions
+
+- Build #246 / run 49874078360 uses the input-boost integration-script guard that verifies touchscreen-axis/key filtering is present.
+- Build #245 / run 49874068318 includes the filtered driver source.
+- Build #244 / run 49873793592 is the first integration run and uses the pre-filter helper; it is not the preferred device-test candidate.
+- All three runs are in progress as of this tracker update. Workflow syntax validation #61 and FTS read-only audit #48 have passed.
