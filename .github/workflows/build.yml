@@ -116,7 +116,7 @@ jobs:
           set -euxo pipefail
           python3 .github/scripts/audit_touchscreen_immutability.py snapshot "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp" "$RUNNER_TEMP/touchscreen-source.sha256"
 
-      - name: Capture exact scheduler and cpufreq source for WALT and IOWait integration
+      - name: Capture stock scheduler and cpufreq source without assuming standalone WALT governor
         run: |
           set -euxo pipefail
           ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
@@ -133,7 +133,13 @@ jobs:
             fi
           done
           grep -RniE 'IOWAIT|iowait_boost|WALT|walt|CPU_FREQ_GOV_WALT' init/Kconfig kernel/sched drivers/cpufreq/Kconfig drivers/cpufreq/Makefile 2>/dev/null > "$AUDIT/scheduler-symbol-index.txt" || true
-          test -s "$AUDIT/files/kernel/sched/cpufreq_walt.c"
+          test -s "$AUDIT/files/kernel/sched/sched.h"
+          test -s "$AUDIT/files/kernel/sched/cpufreq_schedutil.c"
+          if [ -s "$AUDIT/files/kernel/sched/cpufreq_walt.c" ]; then
+            echo "Standalone cpufreq_walt.c is present in the pinned source."
+          else
+            echo "No standalone cpufreq_walt.c in the pinned source; do not inject or assume a separate WALT governor."
+          fi
           tar -czf "$RUNNER_TEMP/scheduler-source-audit.tar.gz" -C "$AUDIT" .
           sha256sum "$RUNNER_TEMP/scheduler-source-audit.tar.gz" | tee "$AUDIT/SHA256.txt"
           cat "$AUDIT/scheduler-source-index.txt"
