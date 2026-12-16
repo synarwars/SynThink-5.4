@@ -1694,8 +1694,7 @@ jobs:
           name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-FLASHABLE
           path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-AnyKernel3.zip
           if-no-files-found: error
-          retention-days: 14
- out/.config
+          retention-days: 14 out/.config
           grep -q '^# CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE is not set
           if [ "$PANEL_VARIANT" = "FTS" ]; then
             grep -q '^CONFIG_TOUCHSCREEN_FTS_MI=y$' out/.config
@@ -2018,8 +2017,7 @@ jobs:
           name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-FLASHABLE
           path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-AnyKernel3.zip
           if-no-files-found: error
-          retention-days: 14
- out/.config
+          retention-days: 14 out/.config
           grep -q '^# CONFIG_CPU_INPUT_BOOST is not set
           if [ "$PANEL_VARIANT" = "FTS" ]; then
             grep -q '^CONFIG_TOUCHSCREEN_FTS_MI=y$' out/.config
@@ -2342,8 +2340,7 @@ jobs:
           name: SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-FLASHABLE
           path: ${{ runner.temp }}/synthink-output/SynThink-5.4.302-Beryllium-${{ matrix.panel_variant }}-AnyKernel3.zip
           if-no-files-found: error
-          retention-days: 14
- out/.config
+          retention-days: 14 out/.config
           if [ "$PANEL_VARIANT" = "FTS" ]; then
             grep -q '^CONFIG_TOUCHSCREEN_FTS_MI=y$' out/.config
             grep -q '^# CONFIG_TOUCHSCREEN_NT36XXX_MI845 is not set$' out/.config
