@@ -133,3 +133,10 @@ Do not flash the #229 candidate as a baseline: its CI pipeline made temporary to
 Build #231 and #232 both stopped before compilation because the scheduler audit incorrectly required a standalone `kernel/sched/cpufreq_walt.c` file absent from the pinned source archive. The stock schedutil and scheduler files exist; this was an audit assumption, not a compiler failure. Commit `9dd12c3fd7776eb884c3ce2552f18d10ad33402f` fixes the audit to record the missing standalone WALT file without failing and leaves stock governor/input-boost configuration unchanged. Build #233 and workflow validation #55 are queued.
 
 Separately, the user reports a device-side regression: splash hang after about five minutes, much worse scroll stutter, and delayed touch/app launches. Exact flashed ZIP/build identity is not yet known. Reject that candidate for daily use. Collect pstore/ramoops or `/proc/last_kmsg`, `dmesg`, all logcat buffers, boot identity, SurfaceFlinger latency, CPU/GPU frequency, thermal, scheduler/IRQ and memory/ZRAM telemetry. Avoid speculative overclock, governor or thermal changes until the exact build and logs are available.
+
+
+## Build #230 and updated latency diagnostics
+
+Build #230 completed both FTS and NVT compile/package jobs, including the touchscreen source immutability gate. This does not establish runtime stability: the user reports a splash hang after roughly five minutes plus severe scroll and touch/app-launch delay. Do not recommend this build for daily use until the failing artifact is identified and tested.
+
+The read-only collector now records Android input service, CPU and memory service, gfxinfo, full SurfaceFlinger state, scheduler debug, diskstats and cpufreq time-in-state in addition to pstore, logcat, dmesg, thermal, GPU and ZRAM. Workflow validation #56 is queued to syntax-check the collector. Build #233 and #234 are being used to verify the corrected scheduler audit and current workflow; their outcomes are pending.
