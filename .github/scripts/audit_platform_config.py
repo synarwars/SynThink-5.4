@@ -23,7 +23,7 @@ groups = {
         "CPU_FREQ": "y", "CPU_FREQ_GOV_SCHEDUTIL": "y",
         "CPU_FREQ_DEFAULT_GOV_SCHEDUTIL": "y",
         "SCHED_WALT": "y", "SCHED_HRTICK": "y", "PSI": "y",
-        "CPU_INPUT_BOOST": "n",
+        "CPU_INPUT_BOOST": "y",
     },
     "Memory and compression": {
         "SWAP": "y", "ZRAM": "y", "ZSMALLOC": "y", "MEMCG": "y", "MEMCG_SWAP": "y",
@@ -82,7 +82,7 @@ lines = [
     "SynThink 5.4.302 — Beryllium platform config audit",
     "Config source: out/.config after olddefconfig",
     "Scheduler note: WALT is audited as CONFIG_SCHED_WALT; this source does not expose a separate CPU_FREQ_GOV_WALT governor.",
-    "CPU input boost note: absent and explicitly-not-set are both treated as disabled.",
+    "CPU input boost note: SynThink bounded 120 ms QoS boost is enabled for the isolated latency experiment; governor and thermal ceilings remain unchanged.",
 ]
 failures = []
 for group, expected in groups.items():
