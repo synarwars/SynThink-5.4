@@ -100,3 +100,9 @@ The successful CI jobs did more than compile the pinned source. The workflow app
 
 ### CI #225 step-level result
 Both FTS and NVT jobs passed every applicable step, including NVT binding/wake patch, DT2W panel-hold integration, ESD IRQ recovery, LZ4 audit/tests, BakaSU integration, config audits, kernel/DTB build and AnyKernel packaging. The FTS-specific AVDD and FTS controller audit steps were correctly skipped in the NVT job; FTS controller audit ran in the FTS job. This is source/build evidence only.
+
+
+### Repository/source layout note
+- The Git repository currently contains the CI workflow, source-transformation/audit scripts, device diagnostic collector and documentation; the complete Linux kernel source tree is not checked in as a normal repository subdirectory.
+- CI downloads the pinned `source-5.4.302` release archive, verifies its SHA-256, then applies the workflow transformations in the runner's temporary workspace. Therefore source reproducibility depends on retaining the exact source release asset, checksum, toolchain pin and ordered patch scripts.
+- For the next framework phase, preserve a machine-readable patch manifest and per-patch before/after hashes (especially FTS/NVT and display), and archive the final transformed source diff with every candidate build. This makes the tested Linux 4.9 boot baseline reproducible and allows regressions to be bisected without changing the working panel drivers.
