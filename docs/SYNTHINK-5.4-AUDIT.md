@@ -121,3 +121,11 @@ Every material change should update this file and the CI artifacts. Record commi
 - The NVT path remains isolated and unchanged by the FTS-only changes. Do not combine FTS and NVT because they share IRQ/reset resources.
 - Prior FTS build run `49803294879` failed only because the audit ran before `out/.config` was generated. NVT build in that run progressed through source integrations and was compiling; re-check the new run before any release.
 - LZ4 v1.11.1 round-trip checks, NTSYNC build self-test preparation, BakaSU manual-hook integration, and scheduler/performance source integrations passed their CI steps in the NVT job before compilation. These are not yet evidence of on-device behavior or final release readiness.
+
+
+## Latest CI state — 2026-12-16 20:xx WIB
+
+- Workflow run `49804417324` (audit) passed for commit `377d0ffd6e4fa89f1e3ccdca0ddcae3b1b3b5163`.
+- Workflow run `49804417301` is running both `build (NVT)` and `build (FTS)`. Both have completed dependency/source preparation and are in the Hydra defconfig/configuration stage; the FTS source audit is now correctly ordered after configuration. Kernel compile, packaging and artifact upload have not yet completed.
+- FTS source tree contains FT5452 and FT8719 upgrade handler files and registers both handlers. The global chip selection remains FT8719, so a second controller's actual probe/firmware selection must be validated, not assumed.
+- Do not mark the build successful until both variants compile and AnyKernel archives pass validation. Do not publish Image.gz.
