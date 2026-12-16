@@ -93,3 +93,14 @@ su -c 'sh tools/synthink-stutter-sample.sh 120 /data/local/tmp/synthink-candidat
 It samples CPUFreq, KGSL frequency, MemAvailable/SwapFree, ZRAM stats, maximum thermal-zone reading and PSI once per second; every five seconds it snapshots SurfaceFlinger latency, `/proc/stat`, `/proc/schedstat` and `/proc/vmstat`. It records kernel/ROM identity and relevant kernel warnings in a summary, then creates a tar.gz archive. The sampler is read-only: it does not change governor, clocks, thermal limits, ZRAM, display mode or touch settings.
 
 For a meaningful comparison, run the same duration/workload/graphics mode and starting temperature on the known-good baseline and candidate, then compare frame timestamps and CPU/GPU/memory/thermal traces. The script collects telemetry; it does not automatically declare a kernel smooth or stutter-free.
+
+
+## CI candidate update — run #229
+
+Both FTS and NVT variants compiled and packaged successfully in Actions run #229 (commit `8fafd079ab2fcfa4d71a0ba238e76da80cb6ad0d`). Five Beryllium DTBs, NTSYNC module and AnyKernel3 ZIP validations passed in both jobs. This is not evidence of device boot or smooth frame pacing. The development branch has since advanced to `2be5d215afeea90ca59f1de65e18a31b9db65239`, which still needs its own build.
+
+The workflow review also found temporary CI edits to FTS/NVT driver source and DT2W panel-hold code. Per the latest preservation requirement, do not flash #229 as the untouched-driver candidate. First make the workflow audit-only for FTS/NVT source, add source-hash guards, rebuild, and compare telemetry on-device against the user's confirmed Linux 4.9 ROM boot baseline.
+
+## Stuttering investigation reference update
+
+Use Android's frame-pipeline and jitter methodology rather than speculative governor/clock changes: capture UI-thread/RenderThread/SurfaceFlinger/display events, scheduler runnable delays and blocked reasons, KGSL/MDSS tracepoints, IRQ/workqueue latency, memory/page-cache pressure, and thermal/frequency state under a repeatable workload. Android's documentation emphasizes identifying the delayed stage in the frame pipeline and notes that workqueue latency, preemption-disabled regions, page-cache thrashing and scheduler placement can cause jank. References: https://source.android.com/docs/core/tests/debug/eval_perf and https://source.android.com/docs/core/tests/debug/jank_jitter.
