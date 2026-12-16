@@ -257,3 +257,9 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 3. Capture `sh tools/synthink-device-audit.sh` as root immediately after reproducing a stutter. Compare SurfaceFlinger latency samples, CPUFreq governor/current/min/max, scheduler stats, KGSL/devfreq, PSI/vmstat/zRAM and thermal zones against #207.
 4. Do not simultaneously change GPU clocks, refresh rate, thermal limits, ZRAM algorithm or touch drivers. One variable at a time is needed to attribute any improvement/regression.
 5. Keep #207 available for rollback. The schedutil build is a controlled experiment, not a declared final tuning.
+
+
+## Double-tap gesture distinction
+
+- NVT and FTS source both expose a double-tap/wakeup gesture path and map the double-click gesture to a wake key; the existing DSI panel-hold/suspend hooks are present. The DT2W source integration audit passed.
+- DT2S (double-tap-to-sleep) is commonly a ROM/launcher action that turns the display off, not a touchscreen-controller firmware gesture. The kernel-side `double_tap` sysfs/common-ops nodes configure gesture state; they do not alone prove the ROM's DT2S action. Keep both drivers unchanged and verify DT2W wake plus DT2S screen-off/wake behaviour on the actual ROM.
