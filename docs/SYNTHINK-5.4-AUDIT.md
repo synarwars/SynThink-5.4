@@ -36,7 +36,9 @@ Run `49600013507` (branch `fix/hydra-stock-display-baseline`, commit `b353d8f`) 
 Correction committed to `fix/hydra-stock-display-baseline`:
 - Commit: `b13acb2bfba06f4166d4494651bc38e3c5e12a2a`
 - Change: correct the printf newline in AnyKernel ZIP entry validation.
-- Required next check: rerun the NVT and FTS matrix and verify ZIP integrity + required entries. A successful workflow still does not prove device boot.
+- Validation rerun: [GitHub Actions run 49801762133](https://github.com/synarwars/SynThink-5.4/actions/runs/49801762133) is running both NVT and FTS jobs after the correction; packaging result is not yet known.
+- Integration PR: [#1](https://github.com/synarwars/SynThink-5.4/pull/1) is open as a draft against `main`; it is intentionally not merged while CI is pending.
+- A successful workflow still does not prove device boot.
 
 ## Required work — not yet certified
 
