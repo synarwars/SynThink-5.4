@@ -143,4 +143,11 @@ Both FTS and NVT jobs passed every applicable step, including NVT binding/wake p
 - Added `tools/synthink-stutter-sample.sh`, a read-only periodic sampler for CPUFreq, KGSL, memory/swap, ZRAM, PSI, thermal zones, SurfaceFlinger latency, scheduler stats and vmstat.
 - Added CI syntax/guard validation for both Android diagnostic shell scripts in the build workflow. The new sampler is included in the workflow push-path filter.
 - The sampler does not tune the device. It is intended to collect comparable baseline/candidate traces before any performance parameter is changed.
-- Validation state: shell syntax validation is queued with the workflow triggered by commit `c3f587db7a62aac3420316888210fa3decb4f1bc`; do not mark it CI-passed until the run completes.
+- Validation state: workflow syntax validation run #49 passed for commit `c3f587db7a62aac3420316888210fa3decb4f1bc`. Full FTS/NVT kernel build #227 is still in progress; the shell script validation step is part of that build and is not yet confirmed.
+
+
+### Latest CI status — 2026-12-16
+- Workflow syntax validation #49: PASS (commit `c3f587db7a62aac3420316888210fa3decb4f1bc`).
+- Full FTS/NVT build #227: IN PROGRESS (same commit); waiting on Android diagnostic script syntax/guard checks, kernel+DTB compilation, AnyKernel packaging and manifest generation.
+- Earlier reproducibility-manifest build #226: still in progress at last check; its source commit predates the stutter sampler validation step.
+- Do not label the new manifest/sampler as fully validated until #227 finishes successfully.
