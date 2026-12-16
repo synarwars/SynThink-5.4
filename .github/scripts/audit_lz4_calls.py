@@ -49,7 +49,7 @@ for path in root.rglob("*"):
             if pattern.search(line):
                 if rels in implementation:
                     # Definitions and symbol exports are not caller sites.
-                    if rels == "lib/lz4/lz4_kern.c" and ("EXPORT_SYMBOL" in line or re.search(r"^\\s*int\\s+" + re.escape(name) + r"\\s*\\(", line)):
+                    if rels == "lib/lz4/lz4_kern.c" and ("EXPORT_SYMBOL" in line or re.search(r"^\s*int\s+" + re.escape(name) + r"\s*\(", line)):
                         continue
                     if rels == "lib/lz4/lz4.c" and re.search(r"^\s*(?:int|void)\s+" + re.escape(name) + r"\s*\(", line):
                         continue
