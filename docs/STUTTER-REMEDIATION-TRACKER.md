@@ -121,3 +121,23 @@ All other generated Kconfig symbols are identical between these two FTS artifact
 Important distinction: this is a generated-config comparison, not a full transformed-source equivalence check. #203's build pipeline also performed touchscreen and display source transformations that are intentionally excluded from any current restoration. Do not revert the whole #203 workflow or copy its panel/touch patches.
 
 The next experiment should isolate one of the two relevant performance variables at a time. Do not change the daily profile based on config comparison alone.
+
+
+## Active latency/GPU experiment — 2026-12-17
+
+Repository implementation:
+- Build workflow now stages the existing bounded SynThink CPU input-boost driver into the pinned Linux 5.4 source and enables `CONFIG_CPU_INPUT_BOOST=y` for this isolated experiment.
+- Policy: 120 ms QoS minimum-frequency vote, 30 ms debounce; schedutil remains the selected default. No governor switch, thermal-limit bypass, GPU voltage change, memory tweak or touchscreen edit is bundled with this experiment.
+- The generated-config audit now requires the input-boost symbol to be enabled. Build CI must compile both FTS and NVT matrix variants and both GPU profiles.
+- GPU profiles remain 596 MHz (baseline) and 710 MHz (upper SDM845-v2 OPP). The profile script was rewritten with correctly escaped regex checks for the exact GPUCC clock table, OPP safety fields and voltage ceiling.
+- 800 MHz is deliberately rejected. The public SDM845-v2 GPUCC source exposes rates up to 710 MHz and sets `VDD_GX_HIGH_L1` rate_max to 710 MHz. Do not add an 800 MHz OPP without validated PLL programming, regulator level/voltage data, thermal characterization and silicon stability evidence.
+- Fixed AnyKernel3 output verification, report and upload paths to include the selected GPU profile suffix. The previous mismatch would have made packaging/upload validation target a filename that was not produced.
+- Restored the build workflow from the last syntax-valid revision before applying these changes; the accidental malformed YAML state was not retained.
+
+CI:
+- Build run #244: 49873793592, four jobs (NVT/FTS × 596/710), running at time of this update.
+- Workflow validation run #61: 49873793472, running at time of this update.
+- FTS read-only audit run #48: 49873793606, running at time of this update.
+- Latest branch head at documentation update: 1e7add33a42acd615425d2b0465ab3096f5a2eff.
+
+Do not describe this experiment as a proven smoothness fix until the four builds pass and same-ROM device A/B measurements show lower touch-to-response latency, better frame-time consistency and no thermal regression. FTS/NVT and bootanimation remain protected. Standalone Image.gz remains deferred.
