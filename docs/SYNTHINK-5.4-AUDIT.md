@@ -109,3 +109,15 @@ Every material change should update this file and the CI artifacts. Record commi
 
 - After correcting the runner script path, workflow run `49803294879` is rebuilding both FTS and NVT variants from commit `f3b28f1`; run `49803285139` is the audit job. At the latest check both build jobs were still running, so no final result is claimed.
 - The FTS source-audit step is designed to capture whether FT5452/FT8719 identifiers and firmware strings exist in the actual source archive, alongside the enabled FTS config and DTS details. Review its artifact before changing the fixed driver.
+
+
+## 2026-12-16 follow-up: FTS audit ordering and controller coverage
+
+- The FTS build's source-audit step was placed before the defconfig/configuration step, so CI correctly failed because `out/.config` did not exist yet. This is a workflow-order defect, not a compiler or touchscreen-driver failure.
+- Fixed on `fix/hydra-stock-display-baseline` in commit `377d0ffd6e4fa89f1e3ccdca0ddcae3b1b3b5163`: the FTS audit now runs after kernel configuration. A fresh build is triggered by the push.
+- Independent source audit confirms the tree contains both `focaltech_upgrade_ft5452.c` and `focaltech_upgrade_ft8719.c`, and both upgrade handlers are registered in `focaltech_flash.c`. The FTS configuration currently hard-selects `FTS_CHIP_TYPE _FT8719`; verify actual controller identification/firmware selection against the physical panel before changing this. Do not force FT5452 as the global chip type.
+- FTS gesture implementation is compiled behind `FTS_GESTURE_EN=1`, with suspend/resume handlers present. This proves source support only; actual double-tap wake still requires runtime input/sysfs and suspend/resume testing.
+- FTS DTS node is `focaltech@38`, I2C address `0x38`, IRQ GPIO 31, reset GPIO 32, vddio via PM8998 L14, LAB/IBB supplies, and active/suspend pinctrl states. AVDD is commented out in the base DTS; optional-AVDD handling remains narrowly scoped.
+- The NVT path remains isolated and unchanged by the FTS-only changes. Do not combine FTS and NVT because they share IRQ/reset resources.
+- Prior FTS build run `49803294879` failed only because the audit ran before `out/.config` was generated. NVT build in that run progressed through source integrations and was compiling; re-check the new run before any release.
+- LZ4 v1.11.1 round-trip checks, NTSYNC build self-test preparation, BakaSU manual-hook integration, and scheduler/performance source integrations passed their CI steps in the NVT job before compilation. These are not yet evidence of on-device behavior or final release readiness.
