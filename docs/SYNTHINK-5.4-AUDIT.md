@@ -1,0 +1,59 @@
+# SynThink 5.4 — audit and work tracker
+
+Last audited: 2026-12-16 (UTC+7)
+Repository: https://github.com/synarwars/SynThink-5.4
+Active development branch: `fix/hydra-stock-display-baseline`
+Latest successful build commit: `d2540b3e129bd4364d4973875d743d1918b49275`
+Target device: Xiaomi POCO F1 (Beryllium), Snapdragon 845.
+Kernel source package: `source-5.4.302`, SHA-256 `38007c795ea4b235ddf7c36fc61220f6349fdaeacf51547af9c13e42340462b9`.
+Kernel release: `5.4.302-SynThink`.
+
+## Current CI evidence
+
+- Build workflow run #225 (`49813685427`) completed successfully on 2026-12-16.
+- Both independent matrix jobs passed: FTS and NVT.
+- Both jobs passed source archive verification, panel path selection, platform config checks, kernel + Beryllium DTB compilation, AnyKernel3 validation and artifact upload.
+- Workflow syntax validation run #47 (`49813685254`) passed.
+- Artifacts from run #225: FTS flashable ZIP, NVT flashable ZIP, and per-panel diagnostics. They are CI outputs, not device-certified releases.
+- Pull request #1 remains **open, draft, and not merged**. Its head is the active development branch. Do not describe its contents as merged into `main`.
+
+## Completed source/build work
+
+- Linux 5.4.302 build pipeline with the pinned source archive and Neutron Clang toolchain.
+- Separate FTS and NVT build paths. The NVT matrix correctly skips the FTS-only AVDD patch and FTS-specific audit.
+- Beryllium DTB compilation and AnyKernel3 ZIP integrity/required-entry checks.
+- FTS controller/source audit: FT5452 and FT8719 update handlers/registrations exist; configured Beryllium e10 path selects FT8719 and `fw_ft8719_e10.i`. The alternate e5 mapping selects `fw_ft3518_e5.i`; do not assume that filename proves a safe FT5452 firmware pairing. Physical controller ID and vendor/project mapping must be confirmed before any firmware update.
+- Existing NVT and FTS gesture/suspend source integration is compiled in the two matrix paths. Preserve current driver sources; do not perform speculative rewrites.
+- LZ4 upstream v1.11.1 import plus Linux 5.4 workspace/API compatibility wrappers, callsite audit and 36-case userspace round-trip test pass in CI.
+- BakaSU Linux 5.4 manual-hook integration and required-hook source checks pass.
+- WALT support is included; default governor is set to schedutil in the generated build config.
+- CPU Input Boost is opt-in and explicitly disabled in the generated build config pending device profiling.
+- NTSYNC is built as an ARM64 loadable module and has a device-side ioctl self-test compiled. The test still must be executed on the phone; NTSYNC is not a general Android frame-pacing fix.
+- Platform config audit covers CPUFreq/scheduler, memory/ZRAM, thermal, KGSL/Adreno, DRM/DSI, USB/Type-C/PD, UFS/SDHCI, charging/fuel gauge, media/V4L2, Binder/ION/filesystems, modules and root-related config.
+
+## Stuttering-first engineering decision
+
+Use the generated schedutil + WALT-enabled + CPU_INPUT_BOOST-disabled configuration as the controlled candidate baseline. This is a test configuration, not yet a proven smoother configuration. Do not enable input boost or change GPU clocks, refresh rate, thermal limits, ZRAM algorithm, I/O scheduler, or touchscreen code at the same time.
+
+The stutter protocol and data collection requirements are in [STUTTER-AND-ROM49-VALIDATION.md](STUTTER-AND-ROM49-VALIDATION.md). The existing read-only collector is `tools/synthink-device-audit.sh`.
+
+## Runtime validation still open
+
+- Boot and stability on the exact user ROM based on Linux 4.9; CI compilation against Linux 5.4 cannot prove cross-version ROM boot compatibility.
+- FTS and NVT physical-panel identification, input registration, IRQ, multitouch, firmware, repeated suspend/resume, DT2W wake and DT2S screen-off/wake behaviour.
+- Magisk and BakaSU/ReSukiSU installation, root grants, SELinux behaviour, module service/persistence and OTA/update/uninstall.
+- Stutter/frame-time A/B measurements against the known-good boot baseline.
+- ZRAM algorithm, compression ratio, swap-in/out and memory-pressure/OOM stress.
+- GPU/display load, refresh/vsync, panel ESD recovery and backlight behaviour.
+- Thermal soak/throttling and charging/battery telemetry.
+- Camera sensor probe, preview, capture and flash.
+- USB MTP/PTP/ADB/OTG role negotiation, transfer integrity and charging/PD.
+- Cold boot, warm reboot, recovery boot, sleep/wake and long-duration stability.
+
+## Release policy
+
+- Keep standalone `Image.gz` delivery deferred as requested.
+- Do not label CI ZIPs as boot-tested.
+- Keep the last user-confirmed Linux 4.9-ROM boot as rollback baseline.
+- Do not merge PR #1 or promote a release until branch review, artifact inspection and device runtime gates are complete.
+- Record test device, exact ROM/build, panel/controller ID, artifact SHA-256, logs and pass/fail outcome for each device test.
