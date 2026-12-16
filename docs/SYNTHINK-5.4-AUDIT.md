@@ -162,3 +162,9 @@ The successful NVT and FTS build logs were reviewed beyond the Actions green sta
 - LZ4 1.11.1 emits stack-frame warnings of 16,496 bytes for legacy convenience compressor APIs, and deprecation warnings for `LZ4_decompress_fast*` calls in the kernel wrapper. Build still passes, but these need call-site and kernel-stack review before claiming the LZ4 integration is fully audited. Do not silence warnings or change API semantics blindly. Determine whether the large-stack convenience functions are called by any kernel path; if so, migrate to caller-provided extState/heap-safe use. Check the exact decompressor contract and compressed-size availability before replacing deprecated APIs with safe variants.
 - The compile logs are warnings-only; no compiler errors or undefined references were detected, and both jobs exited successfully.
 - Latest expanded FTS audit script runs `49809245857` and `49809273942` were still in progress at the last check. Their resulting `fts-panel-source-audit.txt` must be reviewed before considering the script validated.
+
+
+## Device-side validation support
+
+- Added `tools/synthink-device-audit.sh` on the integration branch (commit `8e9884f`). It is read-only and gathers touchscreen/I2C/IRQ, CPUFreq/scheduler, KGSL/display, memory/zRAM/swap/PSI, thermal/power-supply, USB/camera, mounts/modules and boot warnings. It does not change governor, clocks, thermal limits, touch settings or other kernel parameters.
+- Run as root after boot and share the resulting `/data/local/tmp/synthink-audit.tar.gz` (or the directory if tar is unavailable). This provides the runtime evidence needed to diagnose FTS probe/touch and stuttering without blind source changes.
