@@ -1,0 +1,35 @@
+name: SynThink Android diagnostic tools
+
+on:
+  push:
+    branches: [main, fix/hydra-stock-display-baseline]
+    paths:
+      - "tools/synthink-device-audit.sh"
+      - "tools/synthink-boot-diagnostic.sh"
+      - "tools/synthink-stutter-sample.sh"
+      - ".github/workflows/diagnostic-tools.yml"
+  pull_request:
+    paths:
+      - "tools/synthink-device-audit.sh"
+      - "tools/synthink-boot-diagnostic.sh"
+      - "tools/synthink-stutter-sample.sh"
+      - ".github/workflows/diagnostic-tools.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell-syntax:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate read-only diagnostic shell scripts
+        run: |
+          set -euxo pipefail
+          bash -n tools/synthink-device-audit.sh
+          bash -n tools/synthink-boot-diagnostic.sh
+          bash -n tools/synthink-stutter-sample.sh
+          grep -q 'power/wakeup policy' tools/synthink-device-audit.sh
+          grep -q 'wakeup_sources' tools/synthink-boot-diagnostic.sh
+          grep -q 'interrupts-' tools/synthink-stutter-sample.sh
