@@ -59,14 +59,28 @@ for path in root.rglob("*"):
 
 header = (root / "include/linux/lz4.h").read_text(errors="replace")
 crypto = (root / "crypto/lz4.c").read_text(errors="replace")
+wrapper = (root / "lib/lz4/lz4_kern.c").read_text(errors="replace")
+upstream = (root / "lib/lz4/lz4.c").read_text(errors="replace")
 report = [
     "SynThink in-tree LZ4 1.11.1 API callsite audit",
     "Upstream implementation: lib/lz4/lz4.c",
     "Kernel wrapper: lib/lz4/lz4_kern.c",
-    "Linux compatibility header maps 5-argument LZ4_compress_default to extState: "
-    + str("LZ4_compress_fast_extState" in header and "#define LZ4_compress_default(" in header),
+    "Linux 5.4 workspace-taking prototypes preserved: "
+    + str(all(token in header for token in (
+        "LZ4_compress_default(const char* src, char* dst, int srcSize, int dstCapacity, void* wrkmem)",
+        "LZ4_compress_fast (const char* src, char* dst, int srcSize, int dstCapacity, int acceleration, void* wrkmem)",
+        "LZ4_compress_destSize(const char* src, char* dst, int* srcSizePtr, int targetDstSize, void* wrkmem)",
+    ))),
+    "Kernel default/fast/destSize wrappers forward to upstream extState: "
+    + str(all(token in wrapper for token in (
+        "LZ4_compress_fast_extState(wrkmem, src, dst, srcSize",
+        "LZ4_compress_destSize_extState(wrkmem, src, dst, srcSizePtr",
+        "EXPORT_SYMBOL(LZ4_compress_fast);",
+    ))),
+    "Upstream stack-allocating convenience wrappers excluded from kernel: "
+    + str(upstream.count("#ifndef __KERNEL__") >= 5),
     "crypto/lz4.c uses upstream LZ4_sizeofState workspace sizing: "
-    + str("LZ4_MEM_COMPRESS LZ4_sizeofState()" in crypto),
+    + str("LZ4_MEM_COMPRESS LZ4_sizeofState()" in crypto and "LZ4_compress_fast_extState" not in crypto),
 ]
 for name in apis:
     report.append(f"Callsites for {name}: {len(hits[name])}")
