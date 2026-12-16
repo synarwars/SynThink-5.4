@@ -3,18 +3,19 @@
 Last audited: 2026-12-16 (UTC+7)
 Repository: https://github.com/synarwars/SynThink-5.4
 Active development branch: `fix/hydra-stock-display-baseline`
-Latest successful build commit: `d2540b3e129bd4364d4973875d743d1918b49275`
+Latest successful CI build commit: `2ff78a7751f737e64aa0aa564e2a1a240c526465` (Actions #237; runtime rejected)
 Target device: Xiaomi POCO F1 (Beryllium), Snapdragon 845.
 Kernel source package: `source-5.4.302`, SHA-256 `38007c795ea4b235ddf7c36fc61220f6349fdaeacf51547af9c13e42340462b9`.
 Kernel release: `5.4.302-SynThink`.
 
 ## Current CI evidence
 
-- Build workflow run #225 (`49813685427`) completed successfully on 2026-12-16.
-- Both independent matrix jobs passed: FTS and NVT.
-- Both jobs passed source archive verification, panel path selection, platform config checks, kernel + Beryllium DTB compilation, AnyKernel3 validation and artifact upload.
-- Workflow syntax validation run #47 (`49813685254`) passed.
-- Artifacts from run #225: FTS flashable ZIP, NVT flashable ZIP, and per-panel diagnostics. They are CI outputs, not device-certified releases.
+- Build workflow run #237 (`49836718807`, commit `2ff78a7751f737e64aa0aa564e2a1a240c526465`) completed successfully for both FTS and NVT; both 29-step jobs passed.
+- Both jobs passed source archive verification, isolated panel selection, platform config audit, touchscreen-source SHA-256 immutability, kernel + five Beryllium DTB compilation, AnyKernel3 archive validation and artifact upload.
+- FTS flashable ZIP SHA-256: `b960a533163c2649a5ddd25cd0bf2e0e5aaa3f355542796ef91c0751113f0b76`; NVT flashable ZIP SHA-256: `b941622ad8820e232f3e904581e22858fe7ce48b2293149f17fc8da06d408bb0`.
+- User reports #237 still fails DT2W on both variants and retains severe scrolling stutter / touch-to-launch delay. Reject both artifacts for daily use; CI success is compile/package evidence only.
+- Lightweight diagnostic shell workflow added in commit `9650299f8c9f3102967ad164c6f04d22471b886e`; result pending at audit snapshot.
+- Pull request #1 remains **open, draft, and not merged**.
 - Pull request #1 remains **open, draft, and not merged**. Its head is the active development branch. Do not describe its contents as merged into `main`.
 
 ## Completed source/build work
@@ -28,7 +29,7 @@ Kernel release: `5.4.302-SynThink`.
 - BakaSU Linux 5.4 manual-hook integration and required-hook source checks pass.
 - WALT support is included; default governor is set to schedutil in the generated build config.
 - CPU Input Boost is opt-in and explicitly disabled in the generated build config pending device profiling.
-- NTSYNC is built as an ARM64 loadable module and has a device-side ioctl self-test compiled. The test still must be executed on the phone; NTSYNC is not a general Android frame-pacing fix.
+- NTSYNC is not present in the #237 reproducibility manifests or diagnostics outputs (`drivers/misc/ntsync.c`, `include/uapi/linux/ntsync.h`, and `ntsync.ko` are marked missing). Remove the earlier claim that it is built; treat NTSYNC as not implemented/validated in this candidate.
 - Platform config audit covers CPUFreq/scheduler, memory/ZRAM, thermal, KGSL/Adreno, DRM/DSI, USB/Type-C/PD, UFS/SDHCI, charging/fuel gauge, media/V4L2, Binder/ION/filesystems, modules and root-related config.
 
 ## Stuttering-first engineering decision
@@ -275,3 +276,34 @@ The user reports that the latest kernel build boots to the ROM splash screen but
 - Build #237 (run ID 49836718807, source commit `2ff78a7751f737e64aa0aa564e2a1a240c526465`): NVT matrix job completed successfully through kernel/DTB build, AnyKernel3 packaging and artifact upload. FTS matrix job is still running at this audit snapshot. Do not label the combined build successful until FTS completes.
 - #237's NVT CI pass proves build/package checks only. Device boot on the Linux 4.9-based ROM, DT2W/DT2S, touch latency, sustained scrolling, splash stability, root manager behavior and hardware runtime remain unverified.
 - LZ4 v1.11.1 stays in place. Do not change FTS/NVT source, overclock, governor defaults, ZRAM algorithm or thermal limits as speculative fixes. Keep standalone Image.gz deferred until the final stage.
+
+
+## Build #237 device rejection and follow-up work — 2026-12-16
+
+### CI and artifact inspection
+- Actions #237 (run ID `49836718807`) completed with overall conclusion `success`; FTS job `153559015665` and NVT job `153559015138` both completed `success`, 29 steps each.
+- Flashable artifacts are separate FTS and NVT AnyKernel3 ZIPs. SHA-256 values are recorded above and in the diagnostics manifests. Their contents passed ZIP/required-entry checks; on-device flash/boot is not verified by CI.
+- Both variants passed the platform config audit. Current candidate config uses schedutil default, WALT enabled, CPU Input Boost disabled, ZRAM/LZ4, KGSL, DRM/DSI, thermal, USB/Type-C, UFS, charging and camera media-core symbols. This is not proof of runtime operation or performance.
+- Touchscreen source immutability verification passed. The FTS/NVT driver source files were not modified by the build. Panel-specific DTS selection remains separate per variant.
+
+### Runtime report
+- User reports #237 still has no working DT2W on either FTS or NVT, severe scroll stutter and very delayed touch-to-app/OS response. Both #237 ZIPs are rejected as daily-use candidates.
+- Root cause is not established because no paired device logs or performance traces are attached. Do not make kernel tuning changes based only on symptoms.
+- NVT static audit reports driver OF compatible `novatek,NVT-ts_mi845` versus DTS compatible `novatek,NVT-ts`, and no literal `disable_irq_wake` call. This is a source-review lead only; inspect actual I2C match fallback and IRQ wake lifecycle. Do not edit the fixed NVT driver.
+- FTS static audit confirms configured `FTS_CHIP_TYPE _FT8719` and presence/registration of FT5452 and FT8719 updater handlers. The selected firmware for e10 is `fw_ft8719_e10.i`; the alternate e5 image is named `fw_ft3518_e5.i`, so FT5452 firmware compatibility is not established. Physical chip ID and vendor/project provenance are required before changing firmware selection.
+- LZ4 1.11.1 round-trip tests pass 36 userspace cases; in-kernel ZRAM path and sustained memory-pressure behavior remain unverified.
+- The #237 manifests mark NTSYNC files/module missing. The earlier NTSYNC-complete statement is withdrawn.
+
+### Diagnostic tooling updated
+- `tools/synthink-device-audit.sh` now captures input-device wake attributes, IRQ wake flags, power wakeup counters, debugfs wakeup sources and Android Input/Power policy dumps.
+- `tools/synthink-boot-diagnostic.sh` now snapshots `/proc/interrupts`, input devices, power state, wakeup counters, wakeup sources and input power attributes.
+- `tools/synthink-stutter-sample.sh` now samples IRQ and wakeup-source state alongside CPU/GPU/memory/thermal telemetry.
+- Added `.github/workflows/diagnostic-tools.yml` to syntax-check these read-only scripts without requiring a full kernel build. CI result pending.
+
+### Next engineering gate
+1. Collect before/after suspend snapshots from each panel variant using the updated read-only diagnostics. Compare touch input registration, gesture control state, IRQ wake flags/counters, wakeup_sources, Android Input/Power policy and dmesg.
+2. Collect a matched scroll/app-launch sample with SurfaceFlinger frame timestamps, CPUFreq residency, KGSL/devfreq/bandwidth, PSI/vmstat, ZRAM mm_stat, thermal and power-supply telemetry.
+3. Review the NVT compatible match and IRQ wake lifecycle without changing its driver; verify physical FT5452/FT8719 mapping and firmware provenance without flashing unverified firmware.
+4. Preserve schedutil, CPU Input Boost disabled, stock thermal limits and no CPU/GPU overclock until data isolates a specific bottleneck.
+5. Continue Magisk/BakaSU manager runtime tests, camera sensor capture, USB MTP/PTP/OTG transfer integrity, charging/PD, long idle and sustained thermal tests.
+6. Keep standalone `Image.gz` deferred and do not merge PR #1 without explicit permission.
