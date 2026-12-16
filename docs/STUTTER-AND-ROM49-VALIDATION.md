@@ -73,3 +73,10 @@ Touch DT2W/DT2S physical tests: NOT YET RUN.
 Camera/USB/charging/root/ZRAM/thermal runtime tests: NOT YET RUN.
 
 Do not publish a final boot image until the device gates above are recorded. Standalone Image.gz remains deferred.
+
+
+## Reproducibility framework update — 2026-12-16
+
+Every FTS/NVT build now generates `REPRODUCIBILITY-MANIFEST.txt` in its diagnostics artifact. It records the source archive SHA-256, repository commit, Actions run, selected panel variant, kernel config hash, Image.gz-dtb hash and hashes for selected touchscreen, display, LZ4, NTSYNC and scheduler files. This is a provenance aid for comparing stutter-test candidates and preserving the confirmed boot baseline; it is not a performance result.
+
+The ROM Linux 4.9 boot baseline is accepted per user confirmation. Do not repeat generic compatibility auditing as the next task. Continue forward with controlled stutter telemetry and one-variable-at-a-time tuning, preserving the existing FTS/NVT implementations. Keep CPU Input Boost disabled until repeatable frame-time measurements show a benefit without thermal or battery regression.
