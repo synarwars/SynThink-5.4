@@ -7,9 +7,9 @@ Current kernel source package: `source-5.4.302` release asset, SHA-256
 `38007c795ea4b235ddf7c36fc61220f6349fdaeacf51547af9c13e42340462b9`.
 Kernel release emitted by CI: `5.4.302-SynThink`.
 
-## Critical target clarification
+## Boot baseline — user-confirmed
 
-The requested ROM baseline is Linux 4.9, while the currently selected kernel source and CI output are Linux 5.4.302. The `boot-4.9-gua.img` release asset is a boot-image reference, not proof that the produced kernel is Linux 4.9. A 5.4 kernel may be usable with a ROM whose original kernel was 4.9 only if the device/vendor interface, DTB, firmware, modules, SELinux policy, and userspace expectations are compatible. This must be demonstrated on the actual device. Do not label the 5.4.302 output as a 4.9 kernel or claim successful 4.9-ROM boot based only on compiling it.
+The user confirms that the current SynThink kernel has already booted successfully on the target ROM based on Linux 4.9. Treat this as an established device-tested baseline and do not restart the project with a generic 4.9 compatibility investigation. Preserve the working boot path while fixing FTS touch responsiveness and stuttering. Record the user's boot confirmation as device evidence; future changes still require regression testing to ensure they do not break that known-good boot. The kernel source/build release remains Linux 5.4.302-SynThink; this is distinct from the ROM's original Linux 4.9 baseline.
 
 ## Confirmed by CI/source assertions
 
@@ -38,23 +38,35 @@ Correction committed to `fix/hydra-stock-display-baseline`:
 - Change: correct the printf newline in AnyKernel ZIP entry validation.
 - Validation rerun: [GitHub Actions run 49801762133](https://github.com/synarwars/SynThink-5.4/actions/runs/49801762133) is running both NVT and FTS jobs after the correction; packaging result is not yet known.
 - Integration PR: [#1](https://github.com/synarwars/SynThink-5.4/pull/1) is open as a draft against `main`; it is intentionally not merged while CI is pending.
-- A successful workflow still does not prove device boot.
+- User confirms the existing kernel has already booted on the Linux 4.9-based ROM; the remaining issue is post-boot functionality, especially FTS touch and stuttering. The rerun is still a compile/package validation, not a runtime touch/performance test.
 
 ## Required work — not yet certified
 
-### Boot and Linux 4.9 ROM compatibility
-- Identify exact ROM build, vendor image, firmware, boot header version, DTB selection and module set for the target device.
-- Compare kernel config, boot image header, cmdline, ramdisk/fstab, DTB and vendor module ABI against the working 4.9 ROM baseline.
-- Check vermagic, symbol CRCs, module dependencies and load order for every required vendor module.
-- Test cold boot, warm reboot, recovery flashing, encryption/data mount, SELinux enforcing, suspend/resume, shutdown and hard reboot on-device.
-- Keep a known-good boot image and recovery path available. No flashable build should be called safe until this passes.
+### Boot regression protection
+- Preserve the already working Linux 4.9-ROM boot path and the known-good recovery route.
+- For every meaningful driver, DTS, scheduler, memory, display or power change, run a boot regression and check cold boot, warm reboot, encryption/data mount, SELinux, suspend/resume and shutdown.
+- Compare vendor module loading and dmesg against the known-good baseline only when a regression indicates an ABI or dependency issue. Do not treat this as an unresolved boot-from-zero task.
 
-### Touchscreen and display
-- Preserve the existing fixed NVT and FTS driver implementations; no blind replacement or cross-panel merge.
-- Verify correct panel/controller identification, IRQ/reset GPIO ownership, regulators, pinctrl, I2C address and DTS match for each physical variant.
+### FTS touch — highest priority
+- FTS build currently selects `focaltech@38` and disables `novatek@62` because the two controllers share Beryllium IRQ/reset GPIO resources. Keep this one-controller-per-build rule.
+- Current FTS-only patch changes AVDD acquisition to optional and guards regulator enable/disable/release. This alone does not prove the controller probes or registers an input device.
+- Investigate why the FTS panel does not register/respond to touch: verify actual controller ID (including FT5452/FT8719), I2C address 0x38, compatible string, driver Kconfig/Makefile selection, probe path, firmware loading, IRQ polarity/trigger, reset timing, pinctrl, regulators (vddio/vsp/vsn/avdd), input capabilities and event reporting.
+- Capture FTS-only boot logs: `dmesg | grep -iE 'focal|fts|touch|i2c|regulator|irq|firmware'`, `/proc/bus/input/devices`, `getevent -pl`, and the relevant DTS node. Identify first probe error before changing code.
+- Preserve the already-fixed FTS and NVT code paths; make narrow fixes only after evidence identifies the failing stage.
+- Validate normal touch, multitouch, edge/corner response, charging, repeated suspend/resume, DT2W/DT2S and ESD recovery on the physical FTS panel.
+
+### NVT and display regression protection
+- Preserve the known-good NVT implementation and its wake lifecycle; no blind replacement.
 - Test DT2W/DT2S independently on NVT and FTS, including repeated suspend/resume, deep sleep, charger connected, ESD recovery and gesture disable.
 - Confirm stock display panel timing, brightness, backlight, refresh, color, DSI lane/PHY, panel ESD and resume.
-- Confirm the selected DTB matches the actual panel revision. Do not enable both shared-GPIO touch controllers together.
+- Confirm selected DTB matches actual panel revision; do not enable both shared-GPIO touch controllers together.
+
+### Stuttering and performance — highest priority
+- Profile the stutter before tuning: collect `dmesg`, scheduler traces, CPUFreq transitions, PSI/memory pressure, LMK/LMKD events, GPU KGSL/devfreq frequencies, thermal throttling and storage I/O latency during repeatable scroll/app-launch/game workloads.
+- Audit the added 120 ms CPU input-boost QoS driver for policy lifetime, CPU hotplug, suspend/resume, workqueue cancellation, repeated policy references and thermal-cap interaction. It must not leak `cpufreq_cpu_get()` references or retain stale policy pointers.
+- Audit WALT governor integration against the target tree's scheduler APIs and default governor configuration. Keep it optional; do not switch the default governor until comparative latency, battery and thermal measurements justify it.
+- Check schedutil/IOWait boost, migration, uclamp, CPU capacity/OPP tables, GPU devfreq and memory reclaim as one system. Avoid stacking boosts that create heat followed by thermal throttling, which can worsen stutter.
+- Run repeatable frame-time/latency tests under cool and heat-soaked conditions, plus background memory pressure; record before/after results.
 
 ### Hardware and power
 - Audit CPU OPP tables, cpufreq policies, scheduler/WALT, input boost, thermal cooling maps and thermal trip points together; do not disable safety thermal controls.
