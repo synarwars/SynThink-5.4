@@ -157,3 +157,13 @@ The read-only collector now records Android input service, CPU and memory servic
 - Prioritize common code/configuration and correlate: LZ4 1.11.1 workspace ABI + crypto/zram callers; zram compression/writeback and memory reclaim; CPUFreq/WALT/idle transitions; KGSL/devfreq and bandwidth voting; DRM/SDE/DSI frame scheduling; thermal and power supply events.
 - Avoid performance tuning by guesswork. Collect pstore/ramoops/last_kmsg after hang and time-correlated input, SurfaceFlinger/FrameTimeline, CPU frequency, GPU frequency/busy, memory PSI, zram statistics, thermal and power-supply snapshots on both variants. Compare against a known-good older kernel on the same ROM/device configuration where possible.
 - CI build #237 currently has NVT in kernel+DTB compilation while FTS is still preparing dependencies; neither result is final yet.
+
+
+## Build #227 — CI failure and device regression report (2026-12-16)
+
+- Actions run #227 (run ID 49821604829, commit `c3f587db7a62aac3420316888210fa3decb4f1bc`) failed in both FTS and NVT matrix jobs. This was not a successful kernel candidate.
+- The job logs show tooling/diagnostic failures: the validation step failed, and the manifest step could not open `.github/scripts/write_build_manifest.py` because that file was absent at that commit. The later diagnostics artifact was only 395 bytes in each matrix job; it is not a kernel ZIP and must not be treated as a usable build.
+- User's device report for #227: DT2W stopped working on both FTS and NVT variants; scroll remained very slow/stuttery and touch-to-launch / OS-feature response remained severely delayed. Mark DT2W as a regression and #227 as rejected for daily use.
+- Do not "fix" this by editing FTS/NVT driver source. Preserve both source trees byte-for-byte. Audit the common wake path read-only: selected DTS node, GPIO/IRQ mapping, IRQ wake enablement, suspend/resume callbacks, wakeup-source registration, gesture sysfs state and Android power/input policy. Validate repeated suspend/wake cycles on the physical phone for each panel variant.
+- Performance investigation remains shared-path first: correlate input event timestamps and scheduler runnable delay with CPUFreq residency, IRQ/workqueue latency, KGSL/devfreq/bandwidth, SurfaceFlinger frame timing, memory PSI/reclaim and ZRAM stats, thermal and power-supply events. Do not enable CPU input boost, OC, refresh forcing or thermal bypass without measured evidence.
+- Build #237 status at this update: NVT job completed compile, DTB, packaging and artifact upload successfully; FTS job remains in progress. This is CI-only evidence and does not clear #227's DT2W/performance regressions or certify ROM runtime stability.
