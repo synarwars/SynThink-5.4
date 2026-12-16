@@ -101,3 +101,23 @@ This is a verified build-configuration difference, not proof of the stutter root
 ### Current decision
 
 Do not ship #237 as a smoothness fix or daily build. The next safe engineering step is the isolated input-boost diagnostic profile, not a broad scheduler/GPU/thermal tweak. FTS/NVT source and the previous bootanimation fix remain immutable. Standalone `Image.gz` remains deferred.
+
+
+## Exact compiled-config diff: #203 versus #237
+
+The FTS diagnostics ZIPs from both runs were downloaded and their generated `kernel.config` files compared symbol-by-symbol. The two generated configs differ in exactly six Kconfig symbols:
+
+| Symbol | #203 | #237 |
+|---|---:|---:|
+| `CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE` | y | n |
+| `CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL` | n | y |
+| `CONFIG_CPU_FREQ_DEFAULT_GOV_WALT` | n | unset |
+| `CONFIG_CPU_FREQ_GOV_WALT` | y | unset |
+| `CONFIG_CPU_INPUT_BOOST` | y | unset |
+| `CONFIG_NTSYNC` | m | unset |
+
+All other generated Kconfig symbols are identical between these two FTS artifacts. This substantially narrows the kernel-config regression search to CPUFreq default policy, the optional WALT governor and input boost; NTSYNC is a separate compatibility feature and is not a plausible explanation for ordinary Android UI scrolling/app-launch delay.
+
+Important distinction: this is a generated-config comparison, not a full transformed-source equivalence check. #203's build pipeline also performed touchscreen and display source transformations that are intentionally excluded from any current restoration. Do not revert the whole #203 workflow or copy its panel/touch patches.
+
+The next experiment should isolate one of the two relevant performance variables at a time. Do not change the daily profile based on config comparison alone.
