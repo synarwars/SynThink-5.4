@@ -1602,7 +1602,7 @@ jobs:
             "META-INF/com/google/android/updater-script" \
             "tools/ak3-core.sh" \
             "LICENSE"; do
-            if ! printf '%s\\n' "$ZIP_ENTRIES" | grep -Fxq "$required"; then
+            if ! printf '%s\n' "$ZIP_ENTRIES" | grep -Fxq "$required"; then
               echo "Flashable ZIP is missing required entry: $required" >&2
               exit 1
             fi
