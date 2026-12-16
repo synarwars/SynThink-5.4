@@ -15,6 +15,7 @@ on:
       - ".github/scripts/audit_platform_config.py"
       - ".github/scripts/patch_lz4_kernel_abi.py"
       - ".github/scripts/write_build_manifest.py"
+      - "tools/synthink-stutter-sample.sh"
 
 permissions:
   contents: read
@@ -44,6 +45,14 @@ jobs:
           set -euxo pipefail
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ca-certificates cpio flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git libssl-dev make pahole python3 rsync unzip wget zstd
+
+      - name: Validate read-only Android diagnostic scripts
+        run: |
+          set -euxo pipefail
+          bash -n tools/synthink-device-audit.sh
+          bash -n tools/synthink-stutter-sample.sh
+          grep -q 'does not change governor' tools/synthink-stutter-sample.sh
+          grep -q 'SurfaceFlinger' tools/synthink-stutter-sample.sh
 
       - name: Download and verify Hydra source archive
         run: |
