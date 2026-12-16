@@ -242,3 +242,9 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 
 
 - Expanded the platform config audit again (commit `d0c8030`) to verify Android Binder/BinderFS, ashmem, ION/Qualcomm heaps, EXT4/F2FS/FUSE/OverlayFS/TMPFS/EROFS, filesystem encryption, dm-verity/dm-crypt, cgroups/cgroup BPF and preemption support. These are part of the Android ROM boot/storage contract, not optional performance tweaks.
+
+
+## CI audit stage result — build #219
+
+- Both NVT and FTS jobs passed the LZ4 callsite audit step, scheduler/CPUFreq configuration assertions, FTS panel source audit (FTS job), and full Beryllium subsystem config audit. This validates the audit scripts against the downloaded kernel source and generated configs.
+- The kernel/DTB compile and AnyKernel packaging stages were still running at the last check. The later #220/#221 runs add the expanded BakaSU hooks, Qualcomm USB extcon/EMU PHY, Android Binder/ION/filesystem/encryption assertions.
