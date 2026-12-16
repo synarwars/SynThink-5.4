@@ -374,7 +374,7 @@ jobs:
           curl --fail --location --retry 5 --retry-all-errors "$BASE/audit_lz4_calls.py" -o "$SCRIPT"
           python3 "$SCRIPT" "$ROOT" "$RUNNER_TEMP/lz4-callsite-audit.txt"
 
-      - name: Run upstream LZ4 v1.11.1 round-trip tests and prepare NTSYNC device self-test
+      - name: Run upstream LZ4 v1.11.1 userspace round-trip tests
         run: |
           set -euxo pipefail
           ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
