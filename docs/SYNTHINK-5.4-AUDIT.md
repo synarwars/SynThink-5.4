@@ -216,3 +216,9 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 
 
 - Extended `tools/synthink-device-audit.sh` (commit `9334a5e`) with SurfaceFlinger layer list, primary-display latency history, compositor frame/vsync summary and Android CPU usage. This helps correlate jank with CPU frequency, GPU, memory and thermal traces. Run with root as `sh tools/synthink-device-audit.sh`; it remains read-only.
+
+
+## BakaSU optional post-execve compatibility check
+
+- Reviewed the pinned upstream BakaSU v4.2.0-rc3 compatibility makefile and LSM implementation. The `ksu_handle_post_execve hook not found` message is an expected optional-hook branch for kernels without the legacy hook: upstream sets `KSU_COMPAT_NO_POST_EXECVE_HOOK` and installs the `bprm_committed_creds` LSM callback, which calls `ksu_handle_post_execve_common()`.
+- The mandatory manual hooks checked in build #207 (execveat, faccessat, stat, newfstat_ret, fstat64_ret, sys_reboot) were all found. Thus the optional post-execve message is not a missing mandatory hook. Runtime manager/root grant and SELinux tests remain required.
