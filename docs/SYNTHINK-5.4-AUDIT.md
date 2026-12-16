@@ -151,3 +151,10 @@ Both FTS and NVT jobs passed every applicable step, including NVT binding/wake p
 - Full FTS/NVT build #227: IN PROGRESS (same commit); waiting on Android diagnostic script syntax/guard checks, kernel+DTB compilation, AnyKernel packaging and manifest generation.
 - Earlier reproducibility-manifest build #226: still in progress at last check; its source commit predates the stutter sampler validation step.
 - Do not label the new manifest/sampler as fully validated until #227 finishes successfully.
+
+## CI follow-up — repository checkout prerequisite
+
+- The latest full build attempt (run 49821604829, commit c3f587d) failed before source download in both FTS and NVT jobs.
+- Root cause: the workflow invoked `tools/synthink-device-audit.sh`, `tools/synthink-stutter-sample.sh`, and later `.github/scripts/write_build_manifest.py` without first checking out the SynThink repository. The runner therefore had no repository working-tree files; this was a workflow orchestration failure, not a kernel compile or touchscreen-driver failure.
+- Fix committed on the development branch: add `actions/checkout@v4` before dependency installation and repository-tool validation. Commit: `1ead85b634cd104921bc68f56c134adf889a9fa8`.
+- Required revalidation: both panel jobs must pass script validation, download and verify the pinned source archive, build and package independently, and include the per-variant reproducibility manifest. No build/boot success is claimed until the new Actions run completes and the artifacts are inspected.
