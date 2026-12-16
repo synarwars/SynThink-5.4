@@ -57,3 +57,32 @@ The stutter protocol and data collection requirements are in [STUTTER-AND-ROM49-
 - Keep the last user-confirmed Linux 4.9-ROM boot as rollback baseline.
 - Do not merge PR #1 or promote a release until branch review, artifact inspection and device runtime gates are complete.
 - Record test device, exact ROM/build, panel/controller ID, artifact SHA-256, logs and pass/fail outcome for each device test.
+
+
+## Follow-up audit — 2026-12-16 (user-confirmed ROM 4.9 baseline)
+
+### Boot baseline clarification
+- User confirms that an earlier SynThink 5.4 kernel build has already booted on the target ROM based on Linux 4.9. Treat that exact tested build/artifact and its device configuration as the known-good regression baseline.
+- This confirmation does **not** automatically certify the later #225 candidate. Keep the #225 FTS/NVT outputs in candidate status until each is booted and tested on the same ROM, with the panel variant recorded.
+- The exact successful baseline build number, artifact SHA-256, ROM fingerprint and device logs should be attached to the next test record when available.
+
+### Touchscreen preservation / build mutation finding
+- User instruction is to preserve the already-fixed FTS and NVT drivers and audit them, not replace or casually rewrite them.
+- Review of the current build workflow found two NVT source mutation steps: (1) add `novatek,NVT-ts` to the NVT OF match table and (2) alter NVT IRQ-wake enable/disable state in suspend/resume. The workflow also applies an FTS-only optional AVDD regulator patch.
+- These are existing workflow mutations, not a new upstream driver replacement. Do not remove or extend them blindly: first compare their exact output against the user-confirmed boot/touch baseline. If already required for that baseline, preserve and document them; if not, convert the build to read-only source checks and restore the known-good driver implementation.
+- FTS/NVT remain isolated matrix variants because the Beryllium DTS shares touch IRQ/reset resources. Never enable both controllers in one device tree.
+- FTS audit currently verifies FT5452/FT8719 updater presence and registration, but firmware filename/project mapping is not enough to authorize flashing. Keep the configured e10/FT8719 path and do not force a firmware update without the physical chip ID and vendor/project provenance.
+
+### Next engineering phase (before performance tuning)
+1. Establish exact baseline artifact + ROM fingerprint + FTS/NVT panel ID and preserve rollback.
+2. Produce a source-diff report of every build-time patch against the pinned source archive, especially NVT, FTS, DTS, display, scheduler and memory code.
+3. Verify boot-image/DTB/DTBO and vendor module ABI contract against the Linux 4.9 ROM; collect module load failures and sysfs/procfs compatibility.
+4. Run the same workload A/B for frame-time/jank, CPUFreq/WALT, KGSL, PSI/vmstat, ZRAM, thermal and I/O. No speculative clock/thermal changes.
+5. Complete FTS/NVT probe, touch, IRQ, multitouch, firmware-version and repeated suspend/wake tests; verify DT2W and ROM-driven DT2S separately.
+6. Complete camera probe/capture, USB MTP/PTP/ADB/OTG, file-transfer integrity, charging/PD, root-manager, ZRAM/OOM and long-soak tests.
+7. Only after all gates pass, promote the candidate. Standalone Image.gz remains deferred.
+
+### Evidence boundary
+- CI #225: FTS and NVT compile/package PASS; this is not a runtime boot or stability result.
+- User-confirmed earlier baseline: booted on Linux 4.9-based ROM; preserve it as the rollback/reference point.
+- Candidate #225 boot, stutter A/B, panel runtime and subsystem stress: still pending device evidence.
