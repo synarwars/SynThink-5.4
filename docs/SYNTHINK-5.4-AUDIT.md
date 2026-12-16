@@ -236,3 +236,6 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 - Source inspection shows the updater routine is selected by the detected controller ID, while the firmware image is selected separately by the DTS `focaltech,project-name`. For this Beryllium e10 DTS, the selected image is `fw_ft8719_e10.i`; the configured controller type is FT8719, and the user confirms touch works on build #207.
 - A second project mapping exists: `e5` selects `fw_ft3518_e5.i`, and the FT5452 updater handler is also present/registered. The filename alone does not prove the e5 image is valid for every FT5452 board. Keep this alternate pairing unchanged and do not force-flash it without the physical controller ID and vendor firmware provenance.
 - This is an audit caution only; no FTS/NVT source or firmware payload has been changed. Beryllium's working e10/FT8719 path remains preserved.
+
+
+- Expanded the platform audit to require MEMCG, Qualcomm USB extcon/EMU PHY and all three BakaSU automatic manual-hook modes (setuid, init.rc, input) in addition to KSU multi-manager and SELinux (commit `1ba547b`). This catches missing Android memory/USB integration and incomplete root-hook config rather than merely checking `CONFIG_KSU=y`.
