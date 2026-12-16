@@ -206,3 +206,10 @@ The full generated kernel `.config`, source/DTS audit archive and build log from
 - **Boot/DTB:** build #207 produced Image.gz-dtb plus five Beryllium DTBs and checked the appended FDT hashes. This is packaging/structure evidence, not a replacement for a device boot test. The user-confirmed boot on the Linux 4.9-based ROM remains the compatibility baseline.
 
 Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on build #217; zRAM algorithm/ratio and memory-pressure test; camera stack probe/capture; USB role/data/PD tests; charging and battery reporting; thermal soak; root manager tests; DT2W/DT2S on both physical panel variants. FTS touch is considered safe on build #207 per user confirmation; keep FTS/NVT driver code unchanged.
+
+
+## LZ4 callsite safety audit queued
+
+- Added `.github/scripts/audit_lz4_calls.py` and wired it into the build workflow (commit `9c4b477`). It inventories in-tree uses of the upstream convenience compression APIs and deprecated `LZ4_decompress_fast*` functions, and verifies the Linux 5.4 workspace compatibility shim uses `LZ4_compress_fast_extState` / `LZ4_sizeofState()`.
+- This follows build #207 warnings: upstream convenience compressor wrappers have 16,496-byte stack frames, and three deprecated fast-decompress exports are marked unsafe. The audit must establish whether any in-tree caller can reach those wrappers before deciding whether to remove exports or change call paths. No API was blindly replaced.
+- Build #218 will upload `lz4-callsite-audit.txt` alongside the compile diagnostics. Build #217 is still running with schedutil + CPU input boost disabled.
