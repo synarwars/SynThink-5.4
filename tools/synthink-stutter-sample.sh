@@ -50,6 +50,12 @@ while [ "$sample" -lt "$DURATION" ]; do
     cat /proc/stat > "$OUT/proc-stat-$sample.txt" 2>/dev/null
     cat /proc/schedstat > "$OUT/schedstat-$sample.txt" 2>/dev/null
     cat /proc/vmstat > "$OUT/vmstat-$sample.txt" 2>/dev/null
+    cat /proc/interrupts > "$OUT/interrupts-$sample.txt" 2>/dev/null
+    [ -r /sys/kernel/debug/wakeup_sources ] && cat /sys/kernel/debug/wakeup_sources > "$OUT/wakeup-sources-$sample.txt" 2>/dev/null
+    [ -r /sys/power/wakeup_count ] && cat /sys/power/wakeup_count > "$OUT/wakeup-count-$sample.txt" 2>/dev/null
+    for w in /proc/irq/*/wakeup; do
+      [ -r "$w" ] && { printf '%s=' "$w"; cat "$w"; }
+    done > "$OUT/irq-wakeup-$sample.txt" 2>/dev/null
   fi
   sample=$((sample + 1))
   sleep 1
