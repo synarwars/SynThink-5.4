@@ -1,6 +1,8 @@
 # SynThink 5.4 — stuttering and Linux 4.9 ROM validation
 
 Last updated: 2026-12-16 (UTC+7)
+
+User-confirmed baseline note: an earlier SynThink build has booted on the target Linux 4.9-based ROM. Preserve that exact build as rollback; do not infer that later CI candidates have the same runtime result.
 Target: POCO F1 / Beryllium / SDM845
 Candidate: Linux 5.4.302-SynThink, FTS and NVT builds kept separate.
 
@@ -65,7 +67,7 @@ CI compile/package: PASS for FTS and NVT on run #225.
 Workflow syntax validation: PASS.
 LZ4 v1.11.1 integration and CI checks: PASS.
 BakaSU compile/manual-hook checks: PASS.
-Actual boot on target Linux 4.9 ROM: NOT YET VERIFIED for this candidate.
+User confirms an earlier baseline build booted on the target Linux 4.9 ROM. Candidate #225 boot on that same ROM: NOT YET VERIFIED.
 Stutter A/B: NOT YET RUN.
 Touch DT2W/DT2S physical tests: NOT YET RUN.
 Camera/USB/charging/root/ZRAM/thermal runtime tests: NOT YET RUN.
