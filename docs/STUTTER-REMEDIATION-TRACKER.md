@@ -63,3 +63,41 @@ These tools collect evidence; they do not themselves fix stuttering. Device-coll
 - Keep standalone Image.gz delivery deferred until the final stage.
 - Do not merge PR #1 without explicit user approval.
 - Record commit SHA, workflow run, artifact SHA-256, ROM fingerprint and device-side measurements for every candidate.
+
+
+## Verified scheduler/input-policy regression candidates — 2026-12-17
+
+A fresh comparison of the actual Actions job logs for #203 and #237 found a concrete configuration delta that was not visible from the high-level summary:
+
+| Item | Build #203 | Build #237 |
+|---|---|---|
+| WALT scheduler | enabled | enabled |
+| Separate WALT CPUFreq governor | generated from target schedutil source and compiled | not generated; pinned source has no standalone WALT governor |
+| CPU input boost | integrated and enabled in .config | not integrated in current build pipeline; absent/disabled |
+| Input boost policy | 120 ms QoS floor, 30 ms debounce | none |
+| Default CPUFreq governor | performance | schedutil |
+| PSI / SCHED_HRTICK | enabled | enabled |
+| Block schedulers | BFQ, mq-deadline and mq-kyber symbols present in #203 config summary | not enough evidence in #237 summary to claim equivalent runtime selection |
+
+This is a verified build-configuration difference, not proof of the stutter root cause. It gives two focused hypotheses: (1) removing the short input-triggered CPUFreq QoS vote may worsen immediate touch-to-CPU response; (2) changing the default governor from performance to schedutil may change ramp-up latency. The performance governor can also increase heat and later throttling, so it must not be blindly restored as the daily default.
+
+### Controlled next experiments (non-touchscreen only)
+
+1. Keep #237 as the reference candidate.
+2. Prepare an isolated diagnostic profile that changes only CPU input boost from disabled to enabled, retaining schedutil, WALT scheduler, GPU/thermal policy, memory policy and all other settings. Keep the existing 120 ms / 30 ms implementation unchanged for the first experiment.
+3. If that does not explain the regression, separately compare the #203 performance default against schedutil with input boost held constant. Record temperature and frequency residency; do not combine both changes in one test.
+4. Do not copy #203's old FTS/NVT, DT2W, display panel-hold or ESD source transformations. They are outside the current permitted scope.
+5. Do not call either experiment a fix until same-ROM device-side frame-time and input-latency data show repeatable improvement without thermal regressions.
+
+### Verified #237 CI evidence
+
+- Run ID: 49836718807; source commit: 2ff78a7751f737e64aa0aa564e2a1a240c526465.
+- Both NVT and FTS jobs completed successfully. The read-only touchscreen source-hash verification passed in both jobs; the relevant controller-specific audit ran in its matching variant.
+- Both flashable ZIP artifacts and both diagnostics artifacts were uploaded.
+- This does not certify device boot, touch latency, smooth scrolling, suspend/resume, charging, camera or long-run stability.
+- LZ4 v1.11.1 userspace round-trip test passed 36 cases and the kernel/DTB build passed. Actual kernel ZRAM compression/decompression and sustained memory-pressure behaviour remain untested on-device.
+- BakaSU manual-hook integration compiled. AnyKernel3 no longer forces `NO_MAGISK_CHECK=1`, so Magisk patched-ramdisk detection is not explicitly disabled. Magisk and BakaSU/ReSukiSU runtime coexistence, root grants, SELinux and module lifecycle remain unverified.
+
+### Current decision
+
+Do not ship #237 as a smoothness fix or daily build. The next safe engineering step is the isolated input-boost diagnostic profile, not a broad scheduler/GPU/thermal tweak. FTS/NVT source and the previous bootanimation fix remain immutable. Standalone `Image.gz` remains deferred.
