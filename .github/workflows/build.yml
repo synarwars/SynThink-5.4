@@ -54,7 +54,7 @@ jobs:
           set -euxo pipefail
           bash -n tools/synthink-device-audit.sh
           bash -n tools/synthink-stutter-sample.sh
-          grep -q 'does not change governor' tools/synthink-stutter-sample.sh
+          grep -qi 'does not change governors' tools/synthink-stutter-sample.sh
           grep -q 'SurfaceFlinger' tools/synthink-stutter-sample.sh
 
       - name: Download and verify Hydra source archive
