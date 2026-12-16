@@ -209,3 +209,24 @@ A review of the current build workflow found that its temporary source transform
 - Workflow syntax run #52 (49830058977) passed on commit `04488b2...`.
 - Build #230 (49830058982) and FTS audit #39 (49830058811) were queued/in progress at this audit update. Their results are pending.
 - DTS node isolation remains a build-selection transformation because NVT and FTS share physical IRQ/reset resources. Driver source must remain byte-identical; no FTS firmware blob is changed.
+
+
+## User-reported runtime regression — 2026-12-16
+
+The user reports that the latest kernel build boots to the ROM splash screen but becomes stuck there after approximately five minutes, and scrolling stutter is substantially worse than before. Exact flashed artifact/commit has not yet been identified. Treat the affected build as REJECTED for daily use and heavy gaming until root cause is identified. Do not describe compile success as runtime stability.
+
+### Immediate engineering response
+
+- Build #229 (commit `8fafd079ab2fcfa4d71a0ba238e76da80cb6ad0d`) passed compile/package CI, but its pipeline still applied temporary FTS/NVT and panel-hold edits. It is not a safe untouched-driver candidate.
+- Build #230 (workflow commit `04488b2646a120cb7633ce53021d18431700ed3d`) has passed the FTS/NVT source immutability gate and platform config audit in both variants; at the time of this note, kernel/DTB compilation was still running. No boot evidence exists for it.
+- Build #230 still injects optional CPU Input Boost source and an optional WALT cpufreq governor source. CPU Input Boost is explicitly disabled in the final config and schedutil remains the default; WALT scheduler support is enabled. Do not assume these options improve latency. Validate effective `.config` and runtime governor before any tuning.
+- The workflow also changes display ESD recovery, LZ4, NTSYNC and BakaSU integration; each needs isolated runtime validation. Avoid broad additional changes until a failing log identifies the responsible subsystem.
+- Added `tools/synthink-boot-diagnostic.sh`, a read-only collector for pstore/last_kmsg, dmesg, all logcat buffers, boot identity, scheduler/IRQ/memory stats, CPU/GPU frequencies, thermal zones, ZRAM and SurfaceFlinger. Review/redact its archive before public sharing because Android logs can contain private notifications and identifiers.
+
+### Required evidence before next tuning
+
+1. Identify exact flashed ZIP/variant and its embedded build manifest (commit, Actions run, panel variant and config hash).
+2. Collect pstore/ramoops or `/proc/last_kmsg` immediately after the freeze/reboot; also capture `logcat -b all` and `dmesg` around the failure if ADB remains available.
+3. Compare the same workload and starting temperature against the user's previously confirmed Linux 4.9 booting baseline. Capture SurfaceFlinger frame latency, scheduler run-queue delays, IRQ/workqueue latency, KGSL frequency, memory pressure and thermal throttling.
+4. Keep CPU Input Boost disabled, schedutil default, thermal protection intact, and no GPU/CPU overclock until a controlled A/B test supports a change.
+5. Do not publish Image.gz or label any ZIP as daily/game-ready until the device remains stable through extended idle, scroll, camera, USB/data, charging and thermal tests.
