@@ -1,0 +1,50 @@
+name: SynThink 5.4 scheduler source audit
+
+on:
+  push:
+    branches: [fix/hydra-stock-display-baseline]
+    paths:
+      - ".github/workflows/scheduler-source-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download and verify exact SynThink 5.4.302 source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          URL="https://github.com/synarwars/SynThink-5.4/releases/download/source-5.4.302/SynThink-5.4-source.zip"
+          EXPECTED="38007c795ea4b235ddf7c36fc61220f6349fdaeacf51547af9c13e42340462b9"
+          curl --fail --location --retry 5 --retry-all-errors "$URL" -o "$RUNNER_TEMP/source.zip"
+          echo "$EXPECTED  $RUNNER_TEMP/source.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/source"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/source"
+      - name: Capture scheduler, WALT and cpufreq Kconfig sources
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
+          OUT="$RUNNER_TEMP/scheduler-audit"
+          mkdir -p "$OUT"
+          cd "$ROOT"
+          for path in kernel/sched/walt kernel/sched/Makefile kernel/sched/cpufreq_schedutil.c kernel/sched/sched.h kernel/sched/Kconfig kernel/Kconfig init/Kconfig drivers/cpufreq/Kconfig drivers/cpufreq/Makefile drivers/cpufreq/cpufreq_governor.h include/linux/cpufreq.h include/linux/cpufreq_governor.h include/linux/sched/cpufreq.h include/linux/sched.h include/trace/events/sched.h; do
+            if [ -e "$path" ]; then
+              mkdir -p "$OUT/files/$(dirname "$path")"
+              cp -a --parents "$path" "$OUT/files/"
+            fi
+          done
+          find kernel/sched/walt -maxdepth 3 -type f -print 2>/dev/null | sort > "$OUT/walt-file-index.txt" || true
+          grep -RniE 'config .*WALT|CPU_FREQ_GOV_WALT|waltgov|cpufreq_walt|IOWAIT|iowait_boost|SCHED_WALT' kernel/sched kernel/Kconfig init/Kconfig drivers/cpufreq include/linux/sched 2>/dev/null > "$OUT/scheduler-symbol-index.txt" || true
+          sha256sum "$OUT"/files/kernel/sched/cpufreq_schedutil.c "$OUT"/files/kernel/sched/Makefile > "$OUT/key-file-sha256.txt"
+          tar -czf "$RUNNER_TEMP/scheduler-source-audit.tar.gz" -C "$OUT" .
+      - name: Upload scheduler source audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: SynThink-5.4.302-scheduler-source-audit
+          path: ${{ runner.temp }}/scheduler-source-audit.tar.gz
+          if-no-files-found: error
+          retention-days: 7
