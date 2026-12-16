@@ -827,6 +827,7 @@ jobs:
             echo "Kernel config starts from vendor/hydra_defconfig for stock Beryllium; custom boot config is not imported."
             echo "Kernel toolchain is the exact Neutron Clang 23.0.0git LLVM commit used by the working kernel."
             echo "Installer targets the non-A/B boot partition and preserves the device's existing ramdisk."
+            echo "AnyKernel3 Magisk patched-ramdisk detection remains enabled; NO_MAGISK_CHECK is not forced."
             echo "ZIP integrity and each required installer/kernel entry are checked individually in CI."
             echo "On-device flashing and successful boot remain unverified."
           } | tee "$OUT/FLASHABLE-ZIP-REPORT.txt"
