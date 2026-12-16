@@ -106,3 +106,6 @@ Every material change should update this file and the CI artifacts. Record commi
 
 - FTS audit CI first failed because the workflow has no repository checkout, so invoking `.github/scripts/audit_fts_panel.py` by workspace-relative path was invalid. Corrected the step to download the script from the pinned branch URL into `$RUNNER_TEMP` before running it (commit `f3b28f1`). This was a diagnostic-step path error, not an FTS driver compile failure.
 - Next validation run must confirm the audit report is generated and retained as a build artifact; then inspect the FT5452/FT8719 findings before touching driver implementation.
+
+- After correcting the runner script path, workflow run `49803294879` is rebuilding both FTS and NVT variants from commit `f3b28f1`; run `49803285139` is the audit job. At the latest check both build jobs were still running, so no final result is claimed.
+- The FTS source-audit step is designed to capture whether FT5452/FT8719 identifiers and firmware strings exist in the actual source archive, alongside the enabled FTS config and DTS details. Review its artifact before changing the fixed driver.
