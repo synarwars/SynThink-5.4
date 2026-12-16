@@ -86,3 +86,17 @@ The stutter protocol and data collection requirements are in [STUTTER-AND-ROM49-
 - CI #225: FTS and NVT compile/package PASS; this is not a runtime boot or stability result.
 - User-confirmed earlier baseline: booted on Linux 4.9-based ROM; preserve it as the rollback/reference point.
 - Candidate #225 boot, stutter A/B, panel runtime and subsystem stress: still pending device evidence.
+
+
+### Expanded build-time mutation inventory (verified from workflow #225)
+The successful CI jobs did more than compile the pinned source. The workflow applies these source edits in the temporary build tree:
+- NVT: OF compatible alias, IRQ-wake state tracking in suspend/resume, and calls into the DSI panel-hold helper for DT2W.
+- FTS: optional AVDD regulator handling, DRM early-blank suspend ordering, and DSI panel-hold calls for DT2W.
+- Display: adds a Beryllium DSI TDDI panel power/reset hold primitive and registers an ESD error-flag GPIO/IRQ recovery path in the Qualcomm DSI/SDE connector.
+- Scheduler: injects a separate WALT governor and optional CPU input-boost driver; the final config selects schedutil and leaves CPU input boost disabled.
+- Other integrations: NTSYNC backport and LZ4 v1.11.1 with Linux 5.4 compatibility wrappers.
+
+**Preservation warning:** these are real build-time source modifications, including edits to the user-confirmed fixed FTS/NVT drivers and display stack. CI success proves they compile in this source/configuration, not that their IRQ, locking, panel-power, suspend/resume or ESD lifecycle is correct on hardware. Before another feature/tuning change, compare each patch's resulting source against the exact build #207 known-good tree/artifact and inspect the full patch lifecycle. Keep the known-good FTS/NVT implementation unchanged unless a specific regression/fix is demonstrated and tested. Do not represent DT2W as verified solely because the patch step and compile passed.
+
+### CI #225 step-level result
+Both FTS and NVT jobs passed every applicable step, including NVT binding/wake patch, DT2W panel-hold integration, ESD IRQ recovery, LZ4 audit/tests, BakaSU integration, config audits, kernel/DTB build and AnyKernel packaging. The FTS-specific AVDD and FTS controller audit steps were correctly skipped in the NVT job; FTS controller audit ran in the FTS job. This is source/build evidence only.
