@@ -266,3 +266,12 @@ The user reports that the latest kernel build boots to the ROM splash screen but
 - Corrected audit semantics: require SCHED_WALT, do not require a separate cpufreq WALT governor, and treat an absent bool option as disabled when the expected value is n. This changes CI validation only; it does not modify kernel drivers, touchscreen source, scheduler code, or runtime tuning.
 - FTS and NVT touchscreen source remains protected by the SHA-256 immutability gate. LZ4 v1.11.1 and its Linux 5.4 compatibility checks remain in the build workflow.
 - Next gate: rerun both FTS/NVT builds; require config audit, touchscreen immutability, kernel+DTB compilation, packaging and artifact integrity to pass before producing a candidate ZIP. Do not claim daily/game stability without device tests.
+
+
+## Build #227 rejection and current build #237 status — 2026-12-16
+
+- Actions #227 (run ID 49821604829, commit `c3f587db7a62aac3420316888210fa3decb4f1bc`) failed in both FTS and NVT jobs. Logs identify CI tooling failures, including a missing `.github/scripts/write_build_manifest.py`; diagnostics artifacts were only 395 bytes and no valid flashable kernel candidate was produced.
+- User reports #227 DT2W is broken on both FTS and NVT, with severe scroll stutter and delayed touch/app/OS interaction still present. Reject #227 for daily use. Keep both touchscreen driver implementations unchanged; audit only DTS/IRQ/wakeup/suspend integration and runtime policy.
+- Build #237 (run ID 49836718807, source commit `2ff78a7751f737e64aa0aa564e2a1a240c526465`): NVT matrix job completed successfully through kernel/DTB build, AnyKernel3 packaging and artifact upload. FTS matrix job is still running at this audit snapshot. Do not label the combined build successful until FTS completes.
+- #237's NVT CI pass proves build/package checks only. Device boot on the Linux 4.9-based ROM, DT2W/DT2S, touch latency, sustained scrolling, splash stability, root manager behavior and hardware runtime remain unverified.
+- LZ4 v1.11.1 stays in place. Do not change FTS/NVT source, overclock, governor defaults, ZRAM algorithm or thermal limits as speculative fixes. Keep standalone Image.gz deferred until the final stage.
