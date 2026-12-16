@@ -9,8 +9,9 @@ on:
       - ".github/scripts/add_walt_governor.py"
       - ".github/scripts/add_cpu_input_boost.py"
       - ".github/scripts/cpu_input_boost.c"
-      - ".github/scripts/patch_fts_optional_avdd.py"
       - ".github/scripts/audit_fts_panel.py"
+      - ".github/scripts/audit_nvt_panel.py"
+      - ".github/scripts/audit_touchscreen_immutability.py"
       - ".github/scripts/audit_lz4_calls.py"
       - ".github/scripts/audit_platform_config.py"
       - ".github/scripts/patch_lz4_kernel_abi.py"
@@ -110,15 +111,10 @@ jobs:
           print(f"Selected {variant}: known-good NVT remains the default; FTS is isolated to an explicit FTS build. Stock Tianma DSI panel is unchanged.")
           PY
 
-      - name: Patch FTS optional AVDD regulator handling
-        if: env.PANEL_VARIANT == 'FTS'
+      - name: Snapshot pristine touchscreen source before build transformations
         run: |
           set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          SCRIPT="$RUNNER_TEMP/patch_fts_optional_avdd.py"
-          BASE="https://raw.githubusercontent.com/synarwars/SynThink-5.4/fix/hydra-stock-display-baseline/.github/scripts"
-          curl --fail --location --retry 5 --retry-all-errors "$BASE/patch_fts_optional_avdd.py" -o "$SCRIPT"
-          python3 "$SCRIPT" "$ROOT"
+          python3 .github/scripts/audit_touchscreen_immutability.py snapshot "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp" "$RUNNER_TEMP/touchscreen-source.sha256"
 
       - name: Integrate bounded SynThink CPU Input Boost for SDM845
         run: |
@@ -195,436 +191,6 @@ jobs:
           done
           tar -czf "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" -C "$AUDIT" .
           sha256sum "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" | tee "$AUDIT/SHA256.txt"
-
-      - name: Correct Novatek touchscreen Device Tree binding and audit wake paths
-        run: |
-          set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          python3 - "$ROOT" <<'PY'
-          import os, sys
-          root = sys.argv[1]
-          driver = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
-          dts = os.path.join(root, "arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
-          s = open(driver).read()
-          old = 'static struct of_device_id nvt_match_table[] = {\n\t{ .compatible = "novatek,NVT-ts_mi845",},'
-          new = 'static struct of_device_id nvt_match_table[] = {\n\t{ .compatible = "novatek,NVT-ts",},\n\t{ .compatible = "novatek,NVT-ts_mi845",},'
-          if s.count(old) != 1:
-              raise SystemExit("NVT OF match-table anchor missing or ambiguous; refusing patch")
-          s = s.replace(old, new, 1)
-
-          # Balance the NVT IRQ wake reference across display suspend/resume.
-          marker = "struct nvt_ts_data *ts;\n"
-          if s.count(marker) != 1:
-              raise SystemExit("NVT global ts declaration anchor missing or ambiguous")
-          s = s.replace(marker, marker + "#if WAKEUP_GESTURE\nstatic bool nvt_irq_wake_enabled;\n#endif\n", 1)
-
-          suspend_start = s.find("static int32_t nvt_ts_suspend(struct device *dev)")
-          resume_start = s.find("static int32_t nvt_ts_resume(struct device *dev)")
-          if suspend_start < 0 or resume_start <= suspend_start:
-              raise SystemExit("NVT suspend/resume functions not found")
-          suspend = s[suspend_start:resume_start]
-          resume = s[resume_start:]
-
-          old = "static int32_t nvt_ts_suspend(struct device *dev)\n{\n\tuint8_t buf[4] = {0};"
-          new = old + "\n\tint ret;"
-          if suspend.count(old) != 1:
-              raise SystemExit("NVT suspend declaration anchor missing")
-          suspend = suspend.replace(old, new, 1)
-
-          old = "\tenable_irq_wake(ts->client->irq);"
-          new = "\tif (!nvt_irq_wake_enabled) {\n\t\tret = enable_irq_wake(ts->client->irq);\n\t\tif (!ret)\n\t\t\tnvt_irq_wake_enabled = true;\n\t\telse\n\t\t\tNVT_ERR(\"Failed to enable touch IRQ wake: %d\\n\", ret);\n\t}"
-          if suspend.count(old) != 1:
-              raise SystemExit("NVT enable_irq_wake anchor missing")
-          suspend = suspend.replace(old, new, 1)
-
-          old = "static int32_t nvt_ts_resume(struct device *dev)\n{"
-          new = old + "\n\tint ret;"
-          if resume.count(old) != 1:
-              raise SystemExit("NVT resume declaration anchor missing")
-          resume = resume.replace(old, new, 1)
-
-          old = "\tmutex_lock(&ts->lock);"
-          block = r""" 
-          #if WAKEUP_GESTURE
-          	if (nvt_irq_wake_enabled) {
-          		ret = disable_irq_wake(ts->client->irq);
-          		if (!ret)
-          			nvt_irq_wake_enabled = false;
-          		else
-          			NVT_ERR("Failed to disable touch IRQ wake: %d\\n", ret);
-          	}
-          #endif
-          """
-          block = block.strip()
-          new = old + "\n" + block
-          if resume.count(old) != 1:
-              raise SystemExit("NVT resume mutex anchor missing or ambiguous")
-          resume = resume.replace(old, new, 1)
-          s = s[:suspend_start] + suspend + resume
-
-          header = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.h")
-          if not os.path.isfile(header):
-              raise SystemExit("NVT touchscreen header is missing")
-          if s.count("static bool nvt_irq_wake_enabled;") != 1:
-              raise SystemExit("NVT IRQ wake state declaration verification failed")
-          if s.count("disable_irq_wake(ts->client->irq)") != 1:
-              raise SystemExit("NVT IRQ wake release verification failed")
-
-          if 'novatek,NVT-ts' not in open(dts).read():
-              raise SystemExit("Beryllium NVT Device Tree compatible not found")
-          if s.count('{ .compatible = "novatek,NVT-ts",},') != 1:
-              raise SystemExit("NVT compatible alias verification failed")
-          open(driver, "w").write(s)
-          with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "w") as f:
-              f.write("NVT DTS declares novatek,NVT-ts; driver OF table now explicitly matches it.\\n")
-              f.write("NVT and FTS share the Beryllium touchscreen IRQ/reset GPIO lines; both driver suspend/resume paths require device-side validation.\\n")
-              f.write("NVT IRQ-wake now tracks successful enable and releases it on resume; device validation on both panel variants remains required.\\n")
-              f.write("FTS gesture mode initializes disabled and depends on the platform gesture control path.\\n")
-          print("NVT Device Tree binding and balanced IRQ-wake suspend/resume lifecycle verified by source assertions.")
-          PY
-
-      - name: Resolve NVT touch ownership and make DT2W suspend/resume state coherent
-        run: |
-          set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          python3 - "$ROOT" <<'PY'
-          import os, re, sys
-          root = sys.argv[1]
-          dts = os.path.join(root, "arch/arm64/boot/dts/xiaomi/beryllium/beryllium-p0.dtsi")
-          driver = os.path.join(root, "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
-          ds = open(dts).read()
-          # Select exactly one physical touchscreen controller for this build.
-          # The NVT and FTS nodes share IRQ/reset GPIOs on Beryllium; enabling both
-          # causes the second probe to contend for GPIO ownership.
-          variant = os.environ.get("PANEL_VARIANT", "NVT").upper()
-          if variant not in ("NVT", "FTS"):
-              raise SystemExit("PANEL_VARIANT must be NVT or FTS")
-          def node_bounds(text, node_name):
-              marker = node_name + " {"
-              start = text.find(marker)
-              if start < 0 or text.find(marker, start + 1) >= 0:
-                  raise SystemExit("Missing or duplicate DTS node: " + node_name)
-              brace = text.find("{", start)
-              depth = 0
-              quote = False
-              escaped = False
-              for i in range(brace, len(text)):
-                  c = text[i]
-                  if quote:
-                      if escaped:
-                          escaped = False
-                      elif c == "\\\\":
-                          escaped = True
-                      elif c == '"':
-                          quote = False
-                      continue
-                  if c == '"':
-                      quote = True
-                  elif c == "{":
-                      depth += 1
-                  elif c == "}":
-                      depth -= 1
-                      if depth == 0:
-                          return start, i + 1
-              raise SystemExit("Unclosed DTS node: " + node_name)
-          for node_name, compatible in (
-              ("novatek@62", "novatek,NVT-ts"),
-              ("focaltech@38", "focaltech,focal"),
-          ):
-              begin, finish = node_bounds(ds, node_name)
-              node = ds[begin:finish]
-              if node.count('compatible = "' + compatible + '";') != 1:
-                  raise SystemExit("Unexpected compatible in " + node_name)
-              enabled = (node_name == ("novatek@62" if variant == "NVT" else "focaltech@38"))
-              # Remove every existing status property before writing exactly one.
-              node = re.sub(r'(?m)^\s*status\s*=\s*"[^"]+";\s*\n?', "", node)
-              state = "okay" if enabled else "disabled"
-              compatible_line = re.search(r'(?m)^\s*compatible\s*=\s*"[^"]+";[^\n]*\n', node)
-              if not compatible_line:
-                  raise SystemExit("Compatible property line missing in " + node_name)
-              insert_at = compatible_line.end()
-              node = node[:insert_at] + '\t\tstatus = "' + state + '";\n' + node[insert_at:]
-              statuses = re.findall(r'(?m)^\s*status\s*=\s*"([^"]+)";', node)
-              if statuses != [state]:
-                  raise SystemExit("DTS status verification failed for " + node_name + ": " + repr(statuses))
-              ds = ds[:begin] + node + ds[finish:]
-          if ds.count('compatible = "novatek,NVT-ts";') != 1 or ds.count('compatible = "focaltech,focal";') != 1:
-              raise SystemExit("Touchscreen DTS alternatives are missing or duplicated")
-          open(dts, "w").write(ds)
-          print("Selected physical touchscreen variant: " + variant + "; the other controller is disabled to prevent shared GPIO contention.")
-
-          s = open(driver).read()
-          # The previous patch balanced enable_irq_wake/disable_irq_wake but
-          # entered NVT gesture mode unconditionally. Only retain the IRQ as a
-          # wake source when Android has enabled the NVT gesture switch.
-          old = """#if WAKEUP_GESTURE
-          \t//---write command to enter "wakeup gesture mode"---
-          \tbuf[0] = EVENT_MAP_HOST_CMD;
-          \tbuf[1] = 0x13;
-          \tCTP_I2C_WRITE(ts->client, I2C_FW_Address, buf, 2);
-
-          \tif (!nvt_irq_wake_enabled) {
-          \t\tret = enable_irq_wake(ts->client->irq);
-          \t\tif (!ret)
-          \t\t\tnvt_irq_wake_enabled = true;
-          \t\telse
-          \t\t\tNVT_ERR("Failed to enable touch IRQ wake: %d\\n", ret);
-          \t}
-
-          \tNVT_LOG("Enabled touch wakeup gesture\\n");
-
-          #else // WAKEUP_GESTURE"""
-          new = """#if WAKEUP_GESTURE
-          \tif (ts->gesture_enabled) {
-          \t\t/* Keep the NVT IRQ active as a system wake source for DT2W. */
-          \t\tbuf[0] = EVENT_MAP_HOST_CMD;
-          \t\tbuf[1] = 0x13;
-          \t\tCTP_I2C_WRITE(ts->client, I2C_FW_Address, buf, 2);
-          \t\tif (!nvt_irq_wake_enabled) {
-          \t\t\tret = enable_irq_wake(ts->client->irq);
-          \t\t\tif (!ret)
-          \t\t\t\tnvt_irq_wake_enabled = true;
-          \t\t\telse
-          \t\t\t\tNVT_ERR("Failed to enable touch IRQ wake: %d\\n", ret);
-          \t\t}
-          \t\tNVT_LOG("Enabled touch wakeup gesture\\n");
-          \t} else {
-          \t\t/* Gesture disabled: put the controller to sleep and mask IRQ. */
-          \t\tnvt_irq_enable(false);
-          \t\tbuf[0] = EVENT_MAP_HOST_CMD;
-          \t\tbuf[1] = 0x11;
-          \t\tCTP_I2C_WRITE(ts->client, I2C_FW_Address, buf, 2);
-          \t\tif (ts->ts_pinctrl) {
-          \t\t\tret = pinctrl_select_state(ts->ts_pinctrl, ts->pinctrl_state_suspend);
-          \t\t\tif (ret < 0)
-          \t\t\t\tNVT_ERR("Failed to select suspend pinstate %d\\n", ret);
-          \t\t}
-          \t}
-          #else // WAKEUP_GESTURE"""
-          if s.count(old) != 1:
-              raise SystemExit("NVT gesture suspend block anchor missing/ambiguous")
-          s = s.replace(old, new, 1)
-
-          # Restore active pin state and IRQ idempotently on every resume.
-          old = """#if !WAKEUP_GESTURE
-          \tnvt_irq_enable(true);
-
-          \tif (ts->ts_pinctrl) {"""
-          new = """\tnvt_irq_enable(true);
-
-          \tif (ts->ts_pinctrl) {"""
-          if s.count(old) != 1:
-              raise SystemExit("NVT resume IRQ/pinctrl anchor missing/ambiguous")
-          s = s.replace(old, new, 1)
-          old = """\t} else {
-          \t\tNVT_ERR("Failed to init pinctrl\\n");
-          \t}
-          #endif
-
-          #ifdef CONFIG_TOUCHSCREEN_NT36XXX_ESD_PROTECT"""
-          new = """\t} else {
-          \t\tNVT_ERR("Failed to init pinctrl\\n");
-          \t}
-
-          #ifdef CONFIG_TOUCHSCREEN_NT36XXX_ESD_PROTECT"""
-          if s.count(old) != 1:
-              raise SystemExit("NVT resume pinctrl endif anchor missing/ambiguous")
-          s = s.replace(old, new, 1)
-
-          if s.count("enable_irq_wake(ts->client->irq)") != 1 or s.count("disable_irq_wake(ts->client->irq)") != 1:
-              raise SystemExit("NVT IRQ wake enable/disable pair is not balanced")
-          if "if (ts->gesture_enabled)" not in s or "nvt_irq_enable(true);" not in s:
-              raise SystemExit("NVT DT2W suspend/resume state assertions failed")
-          open(driver, "w").write(s)
-
-          report = [
-              "Supplied log labeled dt2w-fts registers NVT PID 5907 and NVTCapacitiveTouchScreen; it does not prove FTS probe/input registration.",
-              "CI builds two isolated variants: NVT and FTS. Each variant enables only its own touchscreen DTS node and disables the other to prevent shared GPIO contention.",
-              "NVT enters gesture-wake mode only when gesture_enabled is set; otherwise it enters deep sleep and masks IRQ.",
-              "NVT IRQ wake is balanced on resume and IRQ/pinctrl are restored idempotently.",
-              "FTS optional AVDD handling is applied only to the FTS build; FTS probe and input registration must be confirmed from its runtime log.",
-              "Shared IRQ/reset GPIO ownership must be confirmed on both panel variants in runtime logs.",
-              "DT2W and normal touch operation still require on-device validation with the ROM gesture switch and the actual touch panel."
-          ]
-          with open(os.path.join(os.environ["RUNNER_TEMP"], "touchscreen-audit.txt"), "a") as f:
-              f.write("\\n" + "\\n".join(report) + "\n")
-          print("\\n".join(report))
-          PY
-
-      - name: Apply Akedore Beryllium DT2W panel-hold sequence to NVT and FTS
-        run: |
-          set -euxo pipefail
-          ROOT="$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp"
-          python3 - "$ROOT" "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" <<'PY'
-          import os, re, sys
-          root, report = sys.argv[1:]
-          def read(rel):
-              path = os.path.join(root, rel)
-              if not os.path.isfile(path):
-                  raise SystemExit("Required DT2W source missing: " + rel)
-              with open(path) as f:
-                  return f.read()
-          def write(rel, value):
-              with open(os.path.join(root, rel), "w") as f:
-                  f.write(value)
-          def replace_once(value, old, new, label):
-              count = value.count(old)
-              if count != 1:
-                  raise SystemExit(label + ": expected one anchor, got " + str(count))
-              return value.replace(old, new, 1)
-
-          # Port the Akedore Beryllium DSI power-hold primitive into this source.
-          rel = "techpack/display/msm/dsi/dsi_panel.h"
-          panel_h = read(rel)
-          panel_h = replace_once(
-              panel_h,
-              "\tbool is_twm_en;\n\tbool skip_panel_off;\n",
-              "\tbool is_twm_en;\n\tbool skip_panel_off;\n\t/* Keep Beryllium TDDI panel powered while DT2W is armed. */\n\tbool tddi_doubleclick_flag;\n",
-              "DSI panel DT2W state")
-          write(rel, panel_h)
-
-          rel = "techpack/display/msm/dsi/dsi_panel.c"
-          panel_c = read(rel)
-          panel_c = replace_once(
-              panel_c,
-              "static int dsi_panel_power_on(struct dsi_panel *panel)\n{\n\tint rc = 0;\n\n\trc = dsi_pwr_enable_regulator(&panel->power_info, true);",
-              "static int dsi_panel_power_on(struct dsi_panel *panel)\n{\n\tint rc = 0;\n\n#ifdef CONFIG_MACH_XIAOMI_SDM845\n\tif (!panel->tddi_doubleclick_flag)\n#endif\n\trc = dsi_pwr_enable_regulator(&panel->power_info, true);",
-              "DSI power-on regulator guard")
-          panel_c = replace_once(
-              panel_c,
-              "\tif (gpio_is_valid(panel->reset_config.reset_gpio) &&\n\t\t\t\t\t!panel->reset_gpio_always_on)\n\t\tgpio_set_value(panel->reset_config.reset_gpio, 0);",
-              "\tif (gpio_is_valid(panel->reset_config.reset_gpio) &&\n\t\t\t\t\t!panel->reset_gpio_always_on\n#ifdef CONFIG_MACH_XIAOMI_SDM845\n\t\t\t\t\t&& !panel->tddi_doubleclick_flag\n#endif\n\t\t\t\t\t)\n\t\tgpio_set_value(panel->reset_config.reset_gpio, 0);",
-              "DSI reset GPIO hold")
-          panel_c = replace_once(
-              panel_c,
-              "\trc = dsi_pwr_enable_regulator(&panel->power_info, false);\n\tif (rc)\n\t\tDSI_ERR(\"[%s] failed to enable vregs, rc=%d\\n\",\n\t\t\t\tpanel->name, rc);\n\n\treturn rc;\n}",
-              "#ifdef CONFIG_MACH_XIAOMI_SDM845\n\tif (!panel->tddi_doubleclick_flag)\n#endif\n\trc = dsi_pwr_enable_regulator(&panel->power_info, false);\n\tif (rc)\n\t\tDSI_ERR(\"[%s] failed to enable vregs, rc=%d\\n\",\n\t\t\t\tpanel->name, rc);\n\n\treturn rc;\n}",
-              "DSI power-off regulator guard")
-          panel_c = replace_once(
-              panel_c,
-              "struct dsi_panel *dsi_panel_get(struct device *parent,",
-              "#ifdef CONFIG_MACH_XIAOMI_SDM845\n/* Beryllium DT2W: touchscreen drivers hold the in-cell panel power/reset. */\nstatic struct dsi_panel *g_dt2w_panel;\nvoid dsi_panel_doubleclick_enable(bool on)\n{\n\tif (g_dt2w_panel)\n\t\tg_dt2w_panel->tddi_doubleclick_flag = on;\n}\nEXPORT_SYMBOL(dsi_panel_doubleclick_enable);\n#endif\n\nstruct dsi_panel *dsi_panel_get(struct device *parent,",
-              "DSI exported panel-hold setter")
-          panel_c = replace_once(
-              panel_c,
-              "\tmutex_init(&panel->panel_lock);\n\n\treturn panel;",
-              "\tmutex_init(&panel->panel_lock);\n#ifdef CONFIG_MACH_XIAOMI_SDM845\n\tg_dt2w_panel = panel;\n#endif\n\treturn panel;",
-              "DSI panel pointer registration")
-          panel_c = replace_once(
-              panel_c,
-              "void dsi_panel_put(struct dsi_panel *panel)\n{\n\tdrm_panel_remove(&panel->drm_panel);",
-              "void dsi_panel_put(struct dsi_panel *panel)\n{\n#ifdef CONFIG_MACH_XIAOMI_SDM845\n\tif (g_dt2w_panel == panel)\n\t\tg_dt2w_panel = NULL;\n#endif\n\tdrm_panel_remove(&panel->drm_panel);",
-              "DSI panel pointer cleanup")
-          write(rel, panel_c)
-
-          # NVT already receives DRM_EARLY_EVENT_BLANK, but its DSI hold calls
-          # were disabled with #if 0.
-          rel = "drivers/input/touchscreen/nt36xxx_los/nt36xxx.c"
-          nvt = read(rel)
-          nvt = replace_once(
-              nvt,
-              "#if 0 // TODO: add doubleclick\nextern void dsi_panel_doubleclick_enable(bool on);\n#endif",
-              "#if defined(CONFIG_DRM_PANEL) && defined(CONFIG_MACH_XIAOMI_SDM845)\nextern void dsi_panel_doubleclick_enable(bool on);\n#endif",
-              "NVT DSI setter declaration")
-          for state in ("true", "false"):
-              pattern = r"(?m)^(\s*)#if 0\n\s*dsi_panel_doubleclick_enable\(" + state + r"\);\n\s*#endif$"
-              nvt, count = re.subn(
-                  pattern,
-                  lambda match: "#if defined(CONFIG_DRM_PANEL) && defined(CONFIG_MACH_XIAOMI_SDM845)\n" + match.group(1) + "dsi_panel_doubleclick_enable(" + state + ");\n" + match.group(1) + "#endif",
-                  nvt, count=1)
-              if count != 1:
-                  raise SystemExit("NVT disabled DSI hold call missing: " + state)
-          write(rel, nvt)
-
-          # FTS previously suspended only on DRM_EVENT_BLANK, after the panel
-          # had powered down. Match Akedore's early-blank suspend ordering.
-          rel = "drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c"
-          fts = read(rel)
-          cb = fts.index("static int fb_notifier_callback(")
-          guard = fts.rfind("#ifdef CONFIG_DRM_PANEL", 0, cb)
-          end_marker = "\n}\n#elif defined(CONFIG_HAS_EARLYSUSPEND)"
-          end = fts.index(end_marker, cb) + 2
-          if guard < 0 or end <= cb:
-              raise SystemExit("FTS DRM callback boundaries not found")
-          callback = """static int fb_notifier_callback(struct notifier_block *self, unsigned long event, void *data)
-          {
-          \tstruct drm_notify_data *evdata = data;
-          \tint *blank;
-          \tstruct fts_ts_data *fts_data = container_of(self, struct fts_ts_data, fb_notif);
-          \tstatic bool panel_kept_on;
-
-          \tif (!(evdata && evdata->data && fts_data && fts_data->client))
-          \t\treturn 0;
-          \tblank = evdata->data;
-
-          \tif (event == DRM_EARLY_EVENT_BLANK && *blank == DRM_BLANK_POWERDOWN) {
-          \t\tflush_workqueue(fts_data->event_wq);
-          #if FTS_GESTURE_EN
-          \t\tif (fts_gesture_enabled()) {
-          \t\t\tdsi_panel_doubleclick_enable(true);
-          \t\t\tpanel_kept_on = true;
-          \t\t}
-          #endif
-          \t\tfts_ts_suspend(&fts_data->client->dev);
-          \t} else if (event == DRM_EVENT_BLANK && *blank == DRM_BLANK_UNBLANK) {
-          \t\tif (panel_kept_on) {
-          \t\t\tdsi_panel_doubleclick_enable(false);
-          \t\t\tpanel_kept_on = false;
-          \t\t}
-          \t\tflush_workqueue(fts_data->event_wq);
-          \t\tqueue_work(fts_data->event_wq, &fts_data->resume_work);
-          \t}
-
-          \treturn 0;
-          }
-          """
-          prefix = "#ifdef CONFIG_DRM_PANEL\nextern void dsi_panel_doubleclick_enable(bool on);\nextern bool fts_gesture_enabled(void);\n\n"
-          fts = fts[:guard] + prefix + callback + fts[end:]
-          write(rel, fts)
-
-          # Expose the current FTS gesture mode to the DRM callback.
-          rel = "drivers/input/touchscreen/focaltech_touch_mi/focaltech_gesture.c"
-          gesture = read(rel)
-          gesture = replace_once(
-              gesture,
-              "int fts_gesture_suspend(struct i2c_client *client)\n{",
-              "bool fts_gesture_enabled(void)\n{\n\treturn fts_gesture_data.mode == ENABLE;\n}\n\nint fts_gesture_suspend(struct i2c_client *client)\n{",
-              "FTS gesture state accessor")
-          write(rel, gesture)
-          rel = "drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h"
-          header = read(rel)
-          header = replace_once(
-              header,
-              "int fts_gesture_suspend(struct i2c_client *i2c_client);",
-              "int fts_gesture_suspend(struct i2c_client *i2c_client);\nbool fts_gesture_enabled(void);",
-              "FTS gesture accessor prototype")
-          write(rel, header)
-
-          # Hard assertions: fail before compile if either controller path is incomplete.
-          panel_h = read("techpack/display/msm/dsi/dsi_panel.h")
-          panel_c = read("techpack/display/msm/dsi/dsi_panel.c")
-          nvt = read("drivers/input/touchscreen/nt36xxx_los/nt36xxx.c")
-          fts = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.c")
-          gesture = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_gesture.c")
-          header = read("drivers/input/touchscreen/focaltech_touch_mi/focaltech_core.h")
-          checks = {
-              "DSI panel state and exported hook": "bool tddi_doubleclick_flag;" in panel_h and "EXPORT_SYMBOL(dsi_panel_doubleclick_enable);" in panel_c,
-              "DSI regulator/reset guards": panel_c.count("!panel->tddi_doubleclick_flag") == 3,
-              "NVT panel-hold pair": nvt.count("dsi_panel_doubleclick_enable(true);") == 1 and nvt.count("dsi_panel_doubleclick_enable(false);") == 1,
-              "FTS early-blank suspend": "DRM_EARLY_EVENT_BLANK" in fts and "fts_ts_suspend(&fts_data->client->dev);" in fts,
-              "FTS panel-hold pair": fts.count("dsi_panel_doubleclick_enable(true);") == 1 and fts.count("dsi_panel_doubleclick_enable(false);") == 1,
-              "FTS gesture accessor": "bool fts_gesture_enabled(void)" in gesture and "bool fts_gesture_enabled(void);" in header,
-          }
-          if not all(checks.values()):
-              raise SystemExit("DT2W source assertions failed: " + repr(checks))
-          with open(report, "w") as f:
-              f.write("Akedore Beryllium DT2W source integration\n")
-              for name, ok in checks.items():
-                  f.write(name + ": " + ("PASS" if ok else "FAIL") + "\n")
-              f.write("NVT: enabled DSI panel hold around the existing DRM early-blank suspend callback.\n")
-              f.write("FTS: suspend at DRM_EARLY_EVENT_BLANK and release panel hold on DRM_EVENT_BLANK/UNBLANK.\n")
-          print(open(report).read())
-          PY
 
       - name: Restore Beryllium panel ESD error-flag IRQ recovery
         run: |
@@ -1441,6 +1007,12 @@ jobs:
           curl --fail --location --retry 5 --retry-all-errors "$BASE/audit_fts_panel.py" -o "$SCRIPT"
           python3 "$SCRIPT" "$ROOT" "$RUNNER_TEMP/fts-panel-source-audit.txt"
 
+      - name: Read-only NVT controller and gesture source audit
+        if: env.PANEL_VARIANT == 'NVT'
+        run: |
+          set -euxo pipefail
+          python3 .github/scripts/audit_nvt_panel.py "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp" "$RUNNER_TEMP/nvt-panel-source-audit.txt"
+
       - name: Audit Beryllium CPU, memory, thermal, GPU, display, USB, charging and camera config
         run: |
           set -euxo pipefail
@@ -1449,6 +1021,11 @@ jobs:
           BASE="https://raw.githubusercontent.com/synarwars/SynThink-5.4/fix/hydra-stock-display-baseline/.github/scripts"
           curl --fail --location --retry 5 --retry-all-errors "$BASE/audit_platform_config.py" -o "$SCRIPT"
           python3 "$SCRIPT" "$ROOT" "$RUNNER_TEMP/platform-config-audit.txt"
+
+      - name: Verify FTS and NVT driver source remained byte-identical
+        run: |
+          set -euxo pipefail
+          python3 .github/scripts/audit_touchscreen_immutability.py verify "$RUNNER_TEMP/source/beryllium_kernel_sdm845-rebase-exp" "$RUNNER_TEMP/touchscreen-source.sha256"
 
       - name: Isolate genksyms input and capture parser failures
         run: |
@@ -1708,6 +1285,8 @@ jobs:
           cp "$RUNNER_TEMP/beryllium-display-gpu-reset-source.tar.gz" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/touchscreen-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/fts-panel-source-audit.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/nvt-panel-source-audit.txt" "$OUT/" 2>/dev/null
+          cp "$RUNNER_TEMP/touchscreen-source.sha256" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/performance-symbol-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/akedore-dt2w-source-audit.txt" "$OUT/" 2>/dev/null
           cp "$RUNNER_TEMP/device-baseline-audit.txt" "$OUT/" 2>/dev/null
