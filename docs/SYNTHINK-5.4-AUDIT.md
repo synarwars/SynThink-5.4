@@ -199,3 +199,13 @@ A review of the current build workflow found that its temporary source transform
 4. Continue the stutter-first framework: preserve the confirmed Linux 4.9 ROM boot baseline, collect matched telemetry, and tune one variable at a time. Keep CPU Input Boost disabled and thermal safeguards unchanged pending A/B evidence.
 5. Audit the camera vendor stack and runtime module/probe path separately from generic media/V4L2 config; complete USB/Type-C/PD, UFS, charging/fuel-gauge, thermal, GPU/display, ZRAM/swap and root runtime checks.
 6. Keep standalone `Image.gz` deferred. Do not merge PR #1 without explicit user approval.
+
+
+## Touchscreen source preservation CI revision
+
+- Commit `04488b2646a120cb7633ce53021d18431700ed3d` removes the CI-only FTS optional-AVDD patch, NVT driver OF/IRQ-wake/suspend-resume patches, and Akedore touch panel-hold source insertion.
+- Added `.github/scripts/audit_touchscreen_immutability.py`: snapshot and verify SHA-256 for every file under `drivers/input/touchscreen`; any add/remove/change between pristine source extraction and the build gate fails the job.
+- Added `.github/scripts/audit_nvt_panel.py` for read-only NVT compatible, gesture, IRQ-wake, suspend/resume and input-registration source inspection.
+- Workflow syntax run #52 (49830058977) passed on commit `04488b2...`.
+- Build #230 (49830058982) and FTS audit #39 (49830058811) were queued/in progress at this audit update. Their results are pending.
+- DTS node isolation remains a build-selection transformation because NVT and FTS share physical IRQ/reset resources. Driver source must remain byte-identical; no FTS firmware blob is changed.
