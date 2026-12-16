@@ -222,3 +222,10 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 
 - Reviewed the pinned upstream BakaSU v4.2.0-rc3 compatibility makefile and LSM implementation. The `ksu_handle_post_execve hook not found` message is an expected optional-hook branch for kernels without the legacy hook: upstream sets `KSU_COMPAT_NO_POST_EXECVE_HOOK` and installs the `bprm_committed_creds` LSM callback, which calls `ksu_handle_post_execve_common()`.
 - The mandatory manual hooks checked in build #207 (execveat, faccessat, stat, newfstat_ret, fstat64_ret, sys_reboot) were all found. Thus the optional post-execve message is not a missing mandatory hook. Runtime manager/root grant and SELinux tests remain required.
+
+
+## Full Beryllium platform config assertions added
+
+- Added `.github/scripts/audit_platform_config.py` and wired it into build diagnostics (commit `1644eee`). It checks the expected CPUFreq/WALT/schedutil state, disabled experimental boost, SWAP/ZRAM/LZ4, TSENS/QTI thermal, Adreno 630/KGSL/devfreq, DRM/DSI, USB dual-role/Type-C/PD PHY, UFS/SDHCI, QPNP SMB2/FG Gen3/SMB1355 charging, media/V4L2 camera core, SMMU/interconnect and KSU/module/SELinux config.
+- It also checks Beryllium camera sensor/flash DTS, charger/fuel-gauge references and stock Tianma display default. It deliberately does not equate camera DTS/media core with a functioning camera driver: source ownership/vendor module loading and sensor probe/capture remain runtime gates.
+- The report is `platform-config-audit.txt` in build diagnostics. Build #219 will validate the new script/workflow; #217/#218 were already compiling before this extra audit step was added.
