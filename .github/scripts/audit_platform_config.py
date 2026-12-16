@@ -69,6 +69,14 @@ groups = {
         "KSU_MANUAL_HOOK_AUTO_INITRC_HOOK": "y",
         "KSU_MANUAL_HOOK_AUTO_INPUT_HOOK": "y",
     },
+    "Android core and filesystems": {
+        "ANDROID": "y", "ANDROID_BINDER_IPC": "y", "ANDROID_BINDERFS": "y",
+        "ASHMEM": "y", "ION": "y", "ION_MSM_HEAPS": "y",
+        "EXT4_FS": "y", "F2FS_FS": "y", "FUSE_FS": "y",
+        "OVERLAY_FS": "y", "TMPFS": "y", "EROFS_FS": "y",
+        "FS_ENCRYPTION": "y", "DM_VERITY": "y", "DM_CRYPT": "y",
+        "CGROUPS": "y", "CGROUP_BPF": "y", "PREEMPTION": "y",
+    },
 }
 lines = [
     "SynThink 5.4.302 — Beryllium platform config audit",
