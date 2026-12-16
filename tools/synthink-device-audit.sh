@@ -36,6 +36,30 @@ section touchscreen sh -c '
     echo "=== getevent -pl ==="; getevent -pl 2>&1
     echo "=== touch/i2c/irq dmesg ==="; dmesg 2>&1 | grep -iE "focal|fts|novatek|nvt|touch|i2c|regulator|irq|firmware|gesture|esd"
     echo "=== interrupts ==="; cat /proc/interrupts 2>&1
+    echo "=== power/wakeup policy ==="
+    for f in /sys/power/state /sys/power/wakeup_count /sys/power/mem_sleep /sys/kernel/debug/wakeup_sources; do
+        [ -r "$f" ] && { echo "--- $f"; cat "$f" 2>&1; }
+    done
+    echo "=== input device wake capability ==="
+    for p in /sys/class/input/input*; do
+        [ -d "$p" ] || continue
+        echo "--- $p"
+        for f in name device/power/wakeup device/power/control device/power/runtime_status; do
+            [ -r "$p/$f" ] && { printf "%s=" "$f"; cat "$p/$f" 2>&1; }
+        done
+    done
+    echo "=== IRQ wake flags ==="
+    for f in /proc/irq/*/wakeup; do
+        [ -r "$f" ] && { printf "%s=" "$f"; cat "$f" 2>&1; }
+    done
+    echo "=== gesture/wakeup sysfs candidates ==="
+    find /sys/devices /sys/class -maxdepth 6 -type f 2>/dev/null | grep -iE "/(gesture|double.?tap|wakeup|dt2w|dt2s)" | while read f; do
+        [ -r "$f" ] && { echo "--- $f"; cat "$f" 2>&1; }
+    done
+    echo "=== Android input/power policy ==="
+    dumpsys input 2>&1
+    dumpsys power 2>&1
+    settings get system double_tap_to_wake 2>&1
 '
 
 section cpu sh -c '
