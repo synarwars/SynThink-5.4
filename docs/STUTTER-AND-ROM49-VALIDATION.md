@@ -148,3 +148,12 @@ The read-only collector now records Android input service, CPU and memory servic
 - Later build #236 did not reach compilation: its platform-config audit failed on two incorrect assertions. CONFIG_CPU_FREQ_GOV_WALT is not a standalone governor in this source (CONFIG_SCHED_WALT is enabled), and CONFIG_CPU_INPUT_BOOST is absent, which means disabled rather than an error.
 - The audit script has been corrected without changing runtime kernel code. Re-run CI before considering any artifact. No speculative CPU/GPU overclock, governor switch, thermal bypass, or touchscreen edits are authorized by this diagnosis.
 - Required device evidence for the splash hang and latency: pstore/ramoops or last_kmsg after the hang; logcat plus SurfaceFlinger/FrameTimeline and input/cpufreq/devfreq/thermal/memory snapshots during a repeatable slow-scroll and app-launch sample. Keep all user-identifying log content redacted.
+
+
+## Tester confirmation — both touchscreen variants affected (2026-12-16)
+
+- User confirms the regression was reproduced on both variants: NVT on the user's device and FTS by a tester. Both report the same class of problems (post-boot splash/system hang and severe scroll/touch-to-launch latency).
+- This makes a shared kernel path the first investigation target; it does not prove which shared component is responsible. Keep FTS/NVT source and panel-specific fixes untouched.
+- Prioritize common code/configuration and correlate: LZ4 1.11.1 workspace ABI + crypto/zram callers; zram compression/writeback and memory reclaim; CPUFreq/WALT/idle transitions; KGSL/devfreq and bandwidth voting; DRM/SDE/DSI frame scheduling; thermal and power supply events.
+- Avoid performance tuning by guesswork. Collect pstore/ramoops/last_kmsg after hang and time-correlated input, SurfaceFlinger/FrameTimeline, CPU frequency, GPU frequency/busy, memory PSI, zram statistics, thermal and power-supply snapshots on both variants. Compare against a known-good older kernel on the same ROM/device configuration where possible.
+- CI build #237 currently has NVT in kernel+DTB compilation while FTS is still preparing dependencies; neither result is final yet.
