@@ -240,3 +240,12 @@ The user reports that the latest kernel build boots to the ROM splash screen but
 - Build #233 (run 49834774332), FTS audit #42 (49834774300) and workflow validation #55 (49834774280) were queued on the corrected commit at the time of this update.
 - User reports a flashed candidate hangs at the ROM splash after approximately five minutes and has much worse scroll stutter plus severe touch/app-launch delay. The exact flashed artifact and commit are not yet identified. Mark that candidate as rejected for daily use; do not conflate this runtime report with the separate CI audit failure.
 - No evidence currently establishes whether the runtime hang is watchdog/reset, display pipeline, thermal, memory pressure, storage/I/O, root integration or another cause. Obtain pstore/ramoops/last_kmsg and logcat/dmesg from the affected device before attributing cause.
+
+
+## Build #230 final result and diagnostic coverage update
+
+- Build #230 (run `49830058982`, commit `04488b2646a120cb7633ce53021d18431700ed3d`) ultimately completed successfully for both FTS and NVT. Each job passed compilation, five Beryllium DTB builds, AnyKernel3 archive checks, source immutability verification and artifact upload.
+- Flashable artifacts: FTS `17016487046` (24,435,396 bytes), NVT `17015454704` (24,336,885 bytes). Diagnostics artifacts: FTS `17016622004`, NVT `17015254927`.
+- User-reported splash hang and severe input/scroll delay remain unresolved. Build #230 has compile/package evidence only and must not be promoted to daily/game-ready. The exact flashed artifact still needs confirmation.
+- Diagnostic collector `tools/synthink-boot-diagnostic.sh` now includes input-service, cpuinfo, meminfo, gfxinfo, full SurfaceFlinger, scheduler debug, diskstats and cpufreq time-in-state captures. CI workflow commit `555e0c365b169a4dfd46a55848f7400f89f6c988` adds Android shell syntax validation for this script.
+- Build #233 (run `49834774332`) is testing the corrected scheduler source audit on commit `9dd12c3...`; build #234 (run `49835031030`) and workflow validation #56 (`49835031058`) are queued on the current head. Do not infer results until each run completes.
