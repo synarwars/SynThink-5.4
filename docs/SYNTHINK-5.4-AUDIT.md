@@ -158,3 +158,10 @@ Both FTS and NVT jobs passed every applicable step, including NVT binding/wake p
 - Root cause: the workflow invoked `tools/synthink-device-audit.sh`, `tools/synthink-stutter-sample.sh`, and later `.github/scripts/write_build_manifest.py` without first checking out the SynThink repository. The runner therefore had no repository working-tree files; this was a workflow orchestration failure, not a kernel compile or touchscreen-driver failure.
 - Fix committed on the development branch: add `actions/checkout@v4` before dependency installation and repository-tool validation. Commit: `1ead85b634cd104921bc68f56c134adf889a9fa8`.
 - Required revalidation: both panel jobs must pass script validation, download and verify the pinned source archive, build and package independently, and include the per-variant reproducibility manifest. No build/boot success is claimed until the new Actions run completes and the artifacts are inspected.
+
+## CI follow-up — second validation assertion corrected
+
+- Build #228 (run 49822363877) confirmed the checkout prerequisite fix worked: both jobs checked out the repository and reached the diagnostic-script validation step.
+- The next failure was a stale case-sensitive grep assertion: the sampler documents `Does not change governors...` (capital D and plural), while workflow expected lowercase singular `does not change governor`. Both shell scripts passed `bash -n`; failure was only this text assertion.
+- Corrected workflow assertion to case-insensitive plural match: `grep -qi 'does not change governors' tools/synthink-stutter-sample.sh`.
+- Fix committed as `8fafd079ab2fcfa4d71a0ba238e76da80cb6ad0d`. Build #229 / syntax validation are the next required checks. Kernel source and panel drivers have not yet been reached by build #228.
