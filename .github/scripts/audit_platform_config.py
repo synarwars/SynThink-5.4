@@ -21,7 +21,7 @@ for line in cfg_path.read_text(errors="replace").splitlines():
 groups = {
     "CPU and scheduler": {
         "CPU_FREQ": "y", "CPU_FREQ_GOV_SCHEDUTIL": "y",
-        "CPU_FREQ_DEFAULT_GOV_SCHEDUTIL": "y", "CPU_FREQ_GOV_WALT": "y",
+        "CPU_FREQ_DEFAULT_GOV_SCHEDUTIL": "y",
         "SCHED_WALT": "y", "SCHED_HRTICK": "y", "PSI": "y",
         "CPU_INPUT_BOOST": "n",
     },
@@ -81,13 +81,15 @@ groups = {
 lines = [
     "SynThink 5.4.302 — Beryllium platform config audit",
     "Config source: out/.config after olddefconfig",
+    "Scheduler note: WALT is audited as CONFIG_SCHED_WALT; this source does not expose a separate CPU_FREQ_GOV_WALT governor.",
+    "CPU input boost note: absent and explicitly-not-set are both treated as disabled.",
 ]
 failures = []
 for group, expected in groups.items():
     lines.append("")
     lines.append("[" + group + "]")
     for symbol, want in expected.items():
-        got = config.get("CONFIG_" + symbol, "unset")
+        got = config.get("CONFIG_" + symbol, "n" if want == "n" else "unset")
         ok = got == want
         status = "PASS" if ok else "CHECK"
         lines.append(f"{status}: CONFIG_{symbol}={got} (expected {want})")
