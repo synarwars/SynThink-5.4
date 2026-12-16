@@ -1,0 +1,73 @@
+# SynThink 5.4 — stuttering and Linux 4.9 ROM validation
+
+Last updated: 2026-12-16 (UTC+7)
+Target: POCO F1 / Beryllium / SDM845
+Candidate: Linux 5.4.302-SynThink, FTS and NVT builds kept separate.
+
+## 1. Stuttering-first baseline
+
+The latest CI build uses:
+- In-tree schedutil as the default CPUFreq governor.
+- WALT support retained.
+- CPU Input Boost compiled as optional but explicitly disabled in the generated config.
+- Existing thermal controls retained; no thermal bypass or limit increase.
+- No simultaneous GPU overclock, refresh-rate forcing, touch-driver rewrite or ZRAM algorithm change.
+
+This configuration is selected to make a controlled latency/stutter experiment possible. It is not yet evidence of a performance improvement. Input-triggered minimum-frequency QoS boosts can change heat and frequency residency; leave them disabled until policy hotplug lifecycle, thermal behaviour and frame-time data are reviewed.
+
+NTSYNC is included for NT synchronization compatibility (e.g. Wine/Proton workloads). It is not a generic Android stutter fix and its ioctl self-test must be run on-device.
+
+## 2. Required A/B method
+
+1. Preserve the last known-good kernel/boot image and record its SHA-256.
+2. Use the same ROM build, panel, refresh mode, app/game, graphics settings, workload duration, starting battery level and starting device temperature.
+3. Capture a baseline on the known-good kernel, then capture the candidate with no other settings changed.
+4. Repeat each workload enough times to separate repeatable regressions from one-off noise.
+5. Collect logs immediately after a stutter and after a sustained load period using `sh tools/synthink-device-audit.sh` as root.
+6. Compare SurfaceFlinger latency/frame history, CPUFreq policy/current/min/max/governor, scheduler stats, KGSL/devfreq, PSI/vmstat, ZRAM, thermal zones and kernel warnings.
+7. Change one variable per later experiment. Keep the previous passing configuration available for rollback.
+
+## 3. Pass/fail gates
+
+- No boot loop, kernel panic, watchdog reset, spontaneous reboot or unrecoverable suspend/resume failure.
+- No new repeated BUG/Oops/WARNING, driver probe failure, I/O timeout or regulator/IRQ error.
+- No worse repeatable frame-time/jank distribution under the same workload.
+- No sustained thermal throttling or unsafe temperature rise attributable to the candidate.
+- No memory-pressure regression, ZRAM corruption, OOM storm or swap failure.
+- Touch, display, camera, USB and charging remain functional.
+- Root manager and module service tests pass independently for each supported root implementation.
+
+A build is not a pass until these device-side gates are recorded.
+
+## 4. Linux 4.9 ROM compatibility checklist
+
+A Linux 5.4 kernel cannot simply be assumed to boot a ROM built around a 4.9 vendor kernel. Before claiming compatibility, compare the exact ROM/vendor contract:
+- boot image format, header/version, page size, cmdline, ramdisk and boot/recovery partition layout;
+- DTB/DTBO selection, board ID, panel variant and required reserved-memory nodes;
+- vendor module set, module paths, dependencies, vermagic, symbol versions and exported symbols;
+- vendor userspace expectations for sysfs/procfs nodes, power/thermal interfaces, devfreq, KGSL, display, USB and charging;
+- SELinux policy and init scripts that load modules or write kernel interfaces;
+- filesystem, encryption, dm-verity and early-mount requirements.
+
+Android's module guidance notes that `CONFIG_MODVERSIONS` does not by itself repair an ABI break: changed exported prototypes/config-dependent structure layouts can still require rebuilding vendor modules. Therefore a successful kernel/DTB build and ZIP validation are not proof that an existing 4.9 vendor module set will load on 5.4.
+
+## 5. Touchscreen preservation
+
+- Keep FTS and NVT as isolated build variants because the panel/controller wiring and shared IRQ/reset resources are board-specific.
+- Do not replace the currently working FTS or NVT source merely to chase a newer upstream revision.
+- Confirm the physical controller ID and selected DTS/project firmware before flashing. The e10/FT8719 mapping is the known configured Beryllium path; the e5/FT3518-named blob must not be presumed valid for every FT5452 board.
+- DT2W requires a verified gesture IRQ/wake path through suspend and successful wake.
+- DT2S is commonly implemented by the ROM/launcher to turn the display off; kernel gesture sysfs nodes alone do not prove DT2S. Verify screen-off, wake and repeated suspend cycles on the actual ROM.
+
+## 6. Current status
+
+CI compile/package: PASS for FTS and NVT on run #225.
+Workflow syntax validation: PASS.
+LZ4 v1.11.1 integration and CI checks: PASS.
+BakaSU compile/manual-hook checks: PASS.
+Actual boot on target Linux 4.9 ROM: NOT YET VERIFIED for this candidate.
+Stutter A/B: NOT YET RUN.
+Touch DT2W/DT2S physical tests: NOT YET RUN.
+Camera/USB/charging/root/ZRAM/thermal runtime tests: NOT YET RUN.
+
+Do not publish a final boot image until the device gates above are recorded. Standalone Image.gz remains deferred.
