@@ -5,7 +5,7 @@ set -u
 OUT="${1:-/data/local/tmp/synthink-bootdiag-$(date +%Y%m%d-%H%M%S)}"
 mkdir -p "$OUT" || exit 1
 OUT="$(cd "$OUT" 2>/dev/null && pwd)"
-mkdir -p "$OUT/proc" "$OUT/sys" "$OUT/logs" "$OUT/pstore" "$OUT/display" "$OUT/gpu" "$OUT/thermal" "$OUT/root"
+mkdir -p "$OUT/proc" "$OUT/sys" "$OUT/logs" "$OUT/pstore" "$OUT/display" "$OUT/gpu" "$OUT/thermal" "$OUT/root" "$OUT/wake"
 have() { command -v "$1" >/dev/null 2>&1; }
 copy_if() {
     src="$1"; dst="$2"
@@ -29,6 +29,13 @@ for f in meminfo vmstat stat schedstat sched_debug interrupts softirqs loadavg d
     copy_if "/proc/$f" "$OUT/proc/$(echo "$f" | tr '/' '_').txt"
 done
 copy_if /proc/config.gz "$OUT/proc/config.gz"
+# Read-only wake/input snapshot: useful when DT2W fails or suspend does not resume.
+for f in /proc/interrupts /proc/bus/input/devices /proc/wakeup /sys/power/state /sys/power/wakeup_count /sys/power/mem_sleep /sys/kernel/debug/wakeup_sources; do
+    [ -r "$f" ] && { n=$(echo "$f" | sed 's#^/##; s#/#_#g'); cat "$f" > "$OUT/wake/$n.txt" 2>/dev/null || true; }
+done
+for f in /proc/irq/*/wakeup /sys/class/input/input*/name /sys/class/input/input*/device/power/wakeup /sys/class/input/input*/device/power/control /sys/class/input/input*/device/power/runtime_status; do
+    [ -r "$f" ] && { n=$(echo "$f" | sed 's#^/##; s#/#_#g'); cat "$f" > "$OUT/wake/$n.txt" 2>/dev/null || true; }
+done
 copy_if /proc/last_kmsg "$OUT/pstore/last_kmsg.txt"
 for f in /sys/fs/pstore/*; do
     [ -f "$f" ] && cp "$f" "$OUT/pstore/" 2>/dev/null || true
