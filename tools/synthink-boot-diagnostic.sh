@@ -25,7 +25,7 @@ run_if() {
     echo "=== Android properties ==="
     if command -v getprop >/dev/null 2>&1; then getprop; fi
 } > "$OUT/identity.txt"
-for f in meminfo vmstat stat schedstat interrupts softirqs loadavg pressure/cpu pressure/memory pressure/io buddyinfo zoneinfo modules mounts; do
+for f in meminfo vmstat stat schedstat sched_debug interrupts softirqs loadavg diskstats pressure/cpu pressure/memory pressure/io buddyinfo zoneinfo modules mounts; do
     copy_if "/proc/$f" "$OUT/proc/$(echo "$f" | tr '/' '_').txt"
 done
 copy_if /proc/config.gz "$OUT/proc/config.gz"
@@ -36,7 +36,7 @@ done
 for f in /sys/devices/system/cpu/online /sys/devices/system/cpu/present; do
     copy_if "$f" "$OUT/sys/$(basename "$f").txt"
 done
-for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq /sys/class/kgsl/kgsl-3d0/gpuclk /sys/class/kgsl/kgsl-3d0/max_gpuclk /sys/class/kgsl/kgsl-3d0/min_gpuclk /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq /sys/class/thermal/thermal_zone*/type /sys/class/thermal/thermal_zone*/temp /sys/block/zram*/mm_stat /sys/block/zram*/stat; do
+for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq /sys/devices/system/cpu/cpu*/cpufreq/stats/time_in_state /sys/class/kgsl/kgsl-3d0/gpuclk /sys/class/kgsl/kgsl-3d0/max_gpuclk /sys/class/kgsl/kgsl-3d0/min_gpuclk /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq /sys/class/thermal/thermal_zone*/type /sys/class/thermal/thermal_zone*/temp /sys/block/zram*/mm_stat /sys/block/zram*/stat; do
     [ -r "$f" ] && { n=$(echo "$f" | sed 's#^/##; s#/#_#g'); cat "$f" > "$OUT/sys/$n" 2>/dev/null || true; }
 done
 run_if dmesg dmesg
@@ -45,6 +45,11 @@ run_if ps ps -A -o USER,PID,PPID,STAT,CPU,NAME
 run_if top top -b -n 1
 run_if surfaceflinger-latency dumpsys SurfaceFlinger --latency
 run_if surfaceflinger-layers dumpsys SurfaceFlinger --list
+run_if input-service dumpsys input
+run_if cpu-service dumpsys cpuinfo
+run_if memory-service dumpsys meminfo
+run_if gfxinfo dumpsys gfxinfo
+run_if surfaceflinger-full dumpsys SurfaceFlinger
 run_if thermal-service dumpsys thermalservice
 run_if power-service dumpsys power
 run_if activity-service dumpsys activity processes
