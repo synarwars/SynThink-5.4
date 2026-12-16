@@ -213,3 +213,6 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 - Added `.github/scripts/audit_lz4_calls.py` and wired it into the build workflow (commit `9c4b477`). It inventories in-tree uses of the upstream convenience compression APIs and deprecated `LZ4_decompress_fast*` functions, and verifies the Linux 5.4 workspace compatibility shim uses `LZ4_compress_fast_extState` / `LZ4_sizeofState()`.
 - This follows build #207 warnings: upstream convenience compressor wrappers have 16,496-byte stack frames, and three deprecated fast-decompress exports are marked unsafe. The audit must establish whether any in-tree caller can reach those wrappers before deciding whether to remove exports or change call paths. No API was blindly replaced.
 - Build #218 will upload `lz4-callsite-audit.txt` alongside the compile diagnostics. Build #217 is still running with schedutil + CPU input boost disabled.
+
+
+- Extended `tools/synthink-device-audit.sh` (commit `9334a5e`) with SurfaceFlinger layer list, primary-display latency history, compositor frame/vsync summary and Android CPU usage. This helps correlate jank with CPU frequency, GPU, memory and thermal traces. Run with root as `sh tools/synthink-device-audit.sh`; it remains read-only.
