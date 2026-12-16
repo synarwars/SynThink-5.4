@@ -5,7 +5,7 @@ set -u
 OUT="${1:-/data/local/tmp/synthink-bootdiag-$(date +%Y%m%d-%H%M%S)}"
 mkdir -p "$OUT" || exit 1
 OUT="$(cd "$OUT" 2>/dev/null && pwd)"
-mkdir -p "$OUT"/{proc,sys,logs,pstore,display,gpu,thermal,root}
+mkdir -p "$OUT/proc" "$OUT/sys" "$OUT/logs" "$OUT/pstore" "$OUT/display" "$OUT/gpu" "$OUT/thermal" "$OUT/root"
 have() { command -v "$1" >/dev/null 2>&1; }
 copy_if() {
     src="$1"; dst="$2"
@@ -23,7 +23,7 @@ run_if() {
     echo "=== boot id ==="; cat /proc/sys/kernel/random/boot_id 2>/dev/null
     echo "=== uid ==="; id
     echo "=== Android properties ==="
-    getprop 2>/dev/null
+    if command -v getprop >/dev/null 2>&1; then getprop; fi
 } > "$OUT/identity.txt"
 for f in meminfo vmstat stat schedstat interrupts softirqs loadavg pressure/cpu pressure/memory pressure/io buddyinfo zoneinfo modules mounts; do
     copy_if "/proc/$f" "$OUT/proc/$(echo "$f" | tr '/' '_').txt"
