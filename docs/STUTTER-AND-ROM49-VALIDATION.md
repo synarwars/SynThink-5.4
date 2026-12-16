@@ -140,3 +140,11 @@ Separately, the user reports a device-side regression: splash hang after about f
 Build #230 completed both FTS and NVT compile/package jobs, including the touchscreen source immutability gate. This does not establish runtime stability: the user reports a splash hang after roughly five minutes plus severe scroll and touch/app-launch delay. Do not recommend this build for daily use until the failing artifact is identified and tested.
 
 The read-only collector now records Android input service, CPU and memory service, gfxinfo, full SurfaceFlinger state, scheduler debug, diskstats and cpufreq time-in-state in addition to pstore, logcat, dmesg, thermal, GPU and ZRAM. Workflow validation #56 is queued to syntax-check the collector. Build #233 and #234 are being used to verify the corrected scheduler audit and current workflow; their outcomes are pending.
+
+
+## 2026-12-16 — #225 regression investigation
+
+- Actions #225 (run ID 49813685427) completed successfully for FTS and NVT in CI. The user reports that the resulting kernel hangs at splash after roughly five minutes and has severe scroll and touch-to-launch latency. Treat this as a runtime regression report; successful CI compilation/package checks do not disprove it.
+- Later build #236 did not reach compilation: its platform-config audit failed on two incorrect assertions. CONFIG_CPU_FREQ_GOV_WALT is not a standalone governor in this source (CONFIG_SCHED_WALT is enabled), and CONFIG_CPU_INPUT_BOOST is absent, which means disabled rather than an error.
+- The audit script has been corrected without changing runtime kernel code. Re-run CI before considering any artifact. No speculative CPU/GPU overclock, governor switch, thermal bypass, or touchscreen edits are authorized by this diagnosis.
+- Required device evidence for the splash hang and latency: pstore/ramoops or last_kmsg after the hang; logcat plus SurfaceFlinger/FrameTimeline and input/cpufreq/devfreq/thermal/memory snapshots during a repeatable slow-scroll and app-launch sample. Keep all user-identifying log content redacted.
