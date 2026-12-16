@@ -129,3 +129,25 @@ Every material change should update this file and the CI artifacts. Record commi
 - Workflow run `49804417301` is running both `build (NVT)` and `build (FTS)`. Both have completed dependency/source preparation and are in the Hydra defconfig/configuration stage; the FTS source audit is now correctly ordered after configuration. Kernel compile, packaging and artifact upload have not yet completed.
 - FTS source tree contains FT5452 and FT8719 upgrade handler files and registers both handlers. The global chip selection remains FT8719, so a second controller's actual probe/firmware selection must be validated, not assumed.
 - Do not mark the build successful until both variants compile and AnyKernel archives pass validation. Do not publish Image.gz.
+
+
+## 2026-12-16 — verified NVT/FTS CI outputs and deeper FTS audit
+
+- Run `49804417301` completed successfully: both `build (NVT)` and `build (FTS)` jobs succeeded, including kernel build, five Beryllium DTBs, AnyKernel3 packaging and artifact upload. Audit run `49804417324` also succeeded.
+- CI artifacts created for internal validation:
+  - NVT flashable ZIP artifact ID `17004691035`, SHA-256 of inner AnyKernel ZIP: `50451e909c09f3b374382a1a176027e9a07506613c75f3863724aad30510060d`.
+  - FTS flashable ZIP artifact ID `17004995834`, SHA-256 of inner AnyKernel ZIP: `1705e5a714d0073acda2efafc00e0d65fd3b9fb16abd24ed5a65c151791fff70`.
+  - Both ZIPs contain `Image.gz-dtb`, AnyKernel3 installer, device check for `beryllium`, and preserve the existing ramdisk. The installer sets `NO_MAGISK_CHECK=1`; this only skips the installer Magisk check and is not proof of Magisk runtime compatibility.
+  - Build reports explicitly state device-side flashing and successful boot are unverified. These are CI artifacts, not a public final release; user requested Image.gz delivery later.
+- BakaSU source pinned at `ee6f4c6d95aceb355856382e933b796e32df47d1`, built into the kernel with Linux 5.4 manual hooks. This is compile evidence only; BakaSU manager/root/SELinux/module persistence need on-device tests. Magisk and Resukisu also need separate runtime tests.
+- LZ4 v1.11.1 is pinned to upstream commit `aa4647fad575d01a874aaaadcdbe8e6a40e072f5`; userspace block round-trip test passed 36 cases. Kernel ZRAM compression/decompression and boot-time paths remain unverified.
+- NTSYNC builds as ARM64 module and an ARM64 self-test executable is produced; the test has not yet been run on the phone.
+- DT2W source audit reports NVT and FTS panel-hold hooks, suspend/resume pairing, and gesture accessor present. Device gesture behaviour is still unverified.
+- FTS audit report initially counted zero literal strings because it only scanned core/header files, not config, ID map, upgrade implementations, or firmware payload declarations. This was an audit-script blind spot, not evidence that the handlers were absent. Source archive inspection confirms:
+  - `focaltech_upgrade_ft5452.c` and `focaltech_upgrade_ft8719.c` exist.
+  - `focaltech_flash.c` registers both `upgrade_func_ft8719` and `upgrade_func_ft5452`.
+  - Their updater `ctype` values are `0x0D` and `0x81` respectively; `focaltech_common.h` contains the controller ID byte mapping.
+  - `focaltech_config.h` selects `FTS_CHIP_TYPE _FT8719`, enables gesture and auto-upgrade, and declares firmware blobs `fw_ft8719_e10.i` and `fw_ft3518_e5.i`. The second blob is named FT3518, not FT5452; do not assume it is the correct FT5452 image. Confirm project/vendor mapping and physical chip ID before allowing any firmware update.
+- The FTS source-audit script has been expanded to inspect the runtime ID map, both updater registrations and ctype values, firmware file presence/size, build config, DTS and gesture/auto-upgrade switches. Commits `e3f878d` and `d6f799b` update/fix the script; validation is running in Actions runs `49809245857` and `49809273942`.
+- Performance config currently reports `CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y`, WALT, schedutil, PSI, ZRAM, swap, KGSL and thermal enabled. Do not change the default governor or stack extra boosts without on-device latency, frequency, thermal and battery measurements; performance governor may contribute to heat/thermal cycling depending on policy and device configuration.
+- No on-device boot, FTS touch, NVT/FTS DT2W/DT2S, Magisk/BakaSU/Resukisu, camera, USB, charging, memory-pressure or thermal-soak test has been performed by CI. Preserve the user-confirmed Linux 4.9-ROM boot baseline and require regression confirmation after installation.
