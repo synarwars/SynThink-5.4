@@ -1376,6 +1376,7 @@ jobs:
           grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y$' out/.config
           grep -q '^# CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE is not set$' out/.config
           grep -q '^# CONFIG_CPU_INPUT_BOOST is not set$' out/.config
+          if [ "$PANEL_VARIANT" = "FTS" ]; then
             grep -q '^CONFIG_TOUCHSCREEN_FTS_MI=y$' out/.config
             grep -q '^# CONFIG_TOUCHSCREEN_NT36XXX_MI845 is not set$' out/.config
           else
