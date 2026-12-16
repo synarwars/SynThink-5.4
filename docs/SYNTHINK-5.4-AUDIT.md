@@ -249,3 +249,11 @@ The user reports that the latest kernel build boots to the ROM splash screen but
 - User-reported splash hang and severe input/scroll delay remain unresolved. Build #230 has compile/package evidence only and must not be promoted to daily/game-ready. The exact flashed artifact still needs confirmation.
 - Diagnostic collector `tools/synthink-boot-diagnostic.sh` now includes input-service, cpuinfo, meminfo, gfxinfo, full SurfaceFlinger, scheduler debug, diskstats and cpufreq time-in-state captures. CI workflow commit `555e0c365b169a4dfd46a55848f7400f89f6c988` adds Android shell syntax validation for this script.
 - Build #233 (run `49834774332`) is testing the corrected scheduler source audit on commit `9dd12c3...`; build #234 (run `49835031030`) and workflow validation #56 (`49835031058`) are queued on the current head. Do not infer results until each run completes.
+
+
+## Root installer compatibility correction
+
+- Review of the pinned AnyKernel3 core found the package explicitly set `NO_MAGISK_CHECK=1`, which disables its built-in detection of an already Magisk-patched ramdisk and associated compatibility handling.
+- Removed that override in commit `fc293eb35f336c164ffc6d911135860ad075c2d9` and added a packaging assertion that the override is absent. AnyKernel3's own Magisk detection path is now left enabled; it retains the existing boot ramdisk and handles Magisk-patched images using upstream logic.
+- BakaSU is still integrated using Linux 5.4 manual hooks, with `CONFIG_KSU`, `CONFIG_KSU_MANUAL_HOOK` and multi-manager support enabled. This is compile/config evidence; manager installation, su grants, modules and OTA/boot persistence still require device testing.
+- Build #230 ZIPs predate this Magisk installer correction. The next build will be the first CI candidate containing the change; do not treat it as runtime verified.
