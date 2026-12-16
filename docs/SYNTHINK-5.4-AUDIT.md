@@ -248,3 +248,12 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 
 - Both NVT and FTS jobs passed the LZ4 callsite audit step, scheduler/CPUFreq configuration assertions, FTS panel source audit (FTS job), and full Beryllium subsystem config audit. This validates the audit scripts against the downloaded kernel source and generated configs.
 - The kernel/DTB compile and AnyKernel packaging stages were still running at the last check. The later #220/#221 runs add the expanded BakaSU hooks, Qualcomm USB extcon/EMU PHY, Android Binder/ION/filesystem/encryption assertions.
+
+
+## Stuttering A/B validation plan
+
+1. Preserve the known-working build #207 and its boot image/ZIP as the rollback baseline.
+2. After #219/#221 passes compile and packaging, test the schedutil + input-boost-off build on the same ROM, with the same app/workload, display mode and comparable starting battery/temperature.
+3. Capture `sh tools/synthink-device-audit.sh` as root immediately after reproducing a stutter. Compare SurfaceFlinger latency samples, CPUFreq governor/current/min/max, scheduler stats, KGSL/devfreq, PSI/vmstat/zRAM and thermal zones against #207.
+4. Do not simultaneously change GPU clocks, refresh rate, thermal limits, ZRAM algorithm or touch drivers. One variable at a time is needed to attribute any improvement/regression.
+5. Keep #207 available for rollback. The schedutil build is a controlled experiment, not a declared final tuning.
