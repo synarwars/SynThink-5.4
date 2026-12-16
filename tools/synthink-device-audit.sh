@@ -104,6 +104,13 @@ section usb_camera sh -c '
     echo "=== camera/media dmesg ==="; dmesg 2>&1 | grep -iE "camera|camss|cci|isp|sensor|media|usb|typec|charger|battery|fuel.gauge"
 '
 
+section frame_pacing sh -c '
+    echo "=== SurfaceFlinger layers ==="; dumpsys SurfaceFlinger --list 2>&1
+    echo "=== SurfaceFlinger primary display latency ==="; dumpsys SurfaceFlinger --latency 2>&1
+    echo "=== Android CPU usage ==="; dumpsys cpuinfo 2>&1
+    echo "=== SurfaceFlinger frame/vsync summary ==="; dumpsys SurfaceFlinger 2>&1 | grep -iE "refresh|vsync|frame|present|jank|composition|display mode"
+'
+
 section logs sh -c '
     echo "=== warnings/errors since boot ==="
     dmesg 2>&1 | grep -iE "BUG:|WARNING:|Oops:|panic|Call trace:|unable to handle|I/O error|timeout|failed|failure|thermal"
