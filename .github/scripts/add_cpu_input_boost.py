@@ -26,11 +26,11 @@ entry = """if CPU_FREQ
 config CPU_INPUT_BOOST
 	bool "SynThink CPU input boost"
 	depends on INPUT && SMP
-	default y
+	default n
 	help
-	  Apply a short-lived CPUFreq minimum-frequency QoS vote when input
-	  events are received. The active governor and thermal maximum limits
-	  remain in control; no governor switching is performed.
+	  Optional short-lived CPUFreq minimum-frequency QoS vote on input.
+	  Disabled by default until device profiling validates thermal, hotplug
+	  and latency behaviour. The active governor and thermal limits remain in control.
 
 """
 k = k.replace(anchor, entry, 1)
@@ -55,4 +55,6 @@ for token in required:
         raise SystemExit("CPU Input Boost source assertion failed: " + token)
 if "policy->governor" in c or "CPUFREQ_GOV_" in c:
     raise SystemExit("CPU Input Boost must not modify governor selection")
-print("CPU Input Boost integrated: 120ms QoS floor, 30ms input debounce, per-policy limits, governor unchanged.")
+if "\tdefault n" not in k:
+    raise SystemExit("CPU Input Boost must remain opt-in pending device-side profiling")
+print("CPU Input Boost integrated as opt-in only: 120ms QoS floor, 30ms debounce; disabled by default pending thermal/hotplug/latency validation.")
