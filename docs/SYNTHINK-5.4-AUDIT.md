@@ -229,3 +229,10 @@ Outstanding runtime gates: stutter frame-time trace and CPUFreq/thermal A/B on b
 - Added `.github/scripts/audit_platform_config.py` and wired it into build diagnostics (commit `1644eee`). It checks the expected CPUFreq/WALT/schedutil state, disabled experimental boost, SWAP/ZRAM/LZ4, TSENS/QTI thermal, Adreno 630/KGSL/devfreq, DRM/DSI, USB dual-role/Type-C/PD PHY, UFS/SDHCI, QPNP SMB2/FG Gen3/SMB1355 charging, media/V4L2 camera core, SMMU/interconnect and KSU/module/SELinux config.
 - It also checks Beryllium camera sensor/flash DTS, charger/fuel-gauge references and stock Tianma display default. It deliberately does not equate camera DTS/media core with a functioning camera driver: source ownership/vendor module loading and sensor probe/capture remain runtime gates.
 - The report is `platform-config-audit.txt` in build diagnostics. Build #219 will validate the new script/workflow; #217/#218 were already compiling before this extra audit step was added.
+
+
+## FTS firmware selection safety detail
+
+- Source inspection shows the updater routine is selected by the detected controller ID, while the firmware image is selected separately by the DTS `focaltech,project-name`. For this Beryllium e10 DTS, the selected image is `fw_ft8719_e10.i`; the configured controller type is FT8719, and the user confirms touch works on build #207.
+- A second project mapping exists: `e5` selects `fw_ft3518_e5.i`, and the FT5452 updater handler is also present/registered. The filename alone does not prove the e5 image is valid for every FT5452 board. Keep this alternate pairing unchanged and do not force-flash it without the physical controller ID and vendor firmware provenance.
+- This is an audit caution only; no FTS/NVT source or firmware payload has been changed. Beryllium's working e10/FT8719 path remains preserved.
